@@ -1,0 +1,117 @@
+"""Pack the audio referenced by the manifests into parquet shards, and read it back.
+
+Each shard row holds one clip's encoded bytes. SLURP and Kathbath keep their original
+FLAC bytes unchanged, so `source_digest` in the manifest still matches. ESC-50 WAVs
+are re-encoded losslessly as 16-bit FLAC (decoded samples are identical) and carry a
+separate `packed_digest`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import soundfile as sf
+
+from anr.audio import preprocess
+
+PACK_VERSION = "pack-v1"
+SHARD_BYTES = 400 << 20
+SCHEMA = pa.schema([("id", pa.string()), ("source", pa.string()), ("split", pa.string()),
+                    ("audio", pa.binary()), ("audio_format", pa.string()), ("packed_digest", pa.string())])
+
+
+def _digest(b: bytes) -> str:
+    return hashlib.sha256(b).hexdigest()[:16]
+
+
+def wav_to_flac(path: Path) -> bytes:
+    data, sr = sf.read(str(path), dtype="int16", always_2d=True)
+    buf = io.BytesIO()
+    sf.write(buf, data, sr, format="FLAC", subtype="PCM_16")
+    out = buf.getvalue()
+    check, _ = sf.read(io.BytesIO(out), dtype="int16", always_2d=True)
+    if not np.array_equal(check, data):
+        raise ValueError(f"lossless FLAC round trip failed for {path}")
+    return out
+
+
+def iter_encoded(raw_dir: Path, items: list[dict]):
+    """Yield (item, encoded bytes, format) for manifest rows with 'id' and 'audio_relpath'."""
+    by_shard: dict[str, dict[str, dict]] = defaultdict(dict)
+    for it in items:
+        ref = it["audio_relpath"]
+        if "#" in ref:
+            shard, fname = ref.split("#", 1)
+            by_shard[shard][fname] = it
+        elif ref.endswith(".wav"):
+            yield it, wav_to_flac(raw_dir / ref), "flac"
+        else:
+            yield it, (raw_dir / ref).read_bytes(), Path(ref).suffix.lstrip(".")
+    for shard, wanted in by_shard.items():
+        for batch in pq.ParquetFile(raw_dir / shard).iter_batches(batch_size=256, columns=["fname", "audio_filepath"]):
+            for row in batch.to_pylist():
+                it = wanted.get(row["fname"])
+                if it is not None:
+                    yield it, row["audio_filepath"]["bytes"], Path(row["fname"]).suffix.lstrip(".")
+
+
+def pack(raw_dir: Path, items: list[dict], out_dir: Path, prefix: str) -> list[dict]:
+    """Write `<out_dir>/<prefix>-NNNNN.parquet` shards; returns one index row per clip."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    index, rows, size, n = [], [], 0, 0
+
+    def flush():
+        nonlocal rows, size, n
+        if rows:
+            pq.write_table(pa.Table.from_pylist(rows, schema=SCHEMA), out_dir / f"{prefix}-{n:05d}.parquet")
+            rows, size, n = [], 0, n + 1
+
+    for it, data, fmt in iter_encoded(raw_dir, items):
+        is_original = not it["audio_relpath"].endswith(".wav")  # WAVs were re-encoded, so no byte match
+        if is_original and it.get("source_digest") and _digest(data) != it["source_digest"]:
+            raise ValueError(f"source digest mismatch for {it['id']}")
+        rows.append({"id": it["id"], "source": it["source"], "split": it["split"], "audio": data,
+                     "audio_format": fmt, "packed_digest": _digest(data)})
+        index.append({"id": it["id"], "shard": f"{prefix}-{n:05d}.parquet", "packed_digest": _digest(data)})
+        size += len(data)
+        if size >= SHARD_BYTES:
+            flush()
+    flush()
+    if len(index) != len(items):
+        raise ValueError(f"packed {len(index)} of {len(items)} clips")
+    return index
+
+
+class PackedStore:
+    """Load canonical audio by id from a directory of packed shards (searched recursively)."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self._index: dict[str, Path] = {}
+        for shard in sorted(self.root.rglob("*.parquet")):
+            for i in pq.read_table(shard, columns=["id"]).column("id").to_pylist():
+                self._index[i] = shard
+
+    def __contains__(self, key: str) -> bool:
+        return key in self._index
+
+    def __len__(self) -> int:
+        return len(self._index)
+
+    def load_many(self, ids: list[str]) -> dict[str, np.ndarray]:
+        by_shard: dict[Path, set[str]] = defaultdict(set)
+        for i in ids:
+            by_shard[self._index[i]].add(i)
+        out = {}
+        for shard, wanted in by_shard.items():
+            t = pq.read_table(shard, columns=["id", "audio"], filters=[("id", "in", list(wanted))])
+            for i, b in zip(t.column("id").to_pylist(), t.column("audio").to_pylist(), strict=True):
+                audio, sr = sf.read(io.BytesIO(b), dtype="float32", always_2d=True)
+                out[i] = preprocess(audio, sr)
+        return out

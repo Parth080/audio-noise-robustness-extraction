@@ -62,13 +62,21 @@ def fetch(url: str, dest: Path, parallel: int = 8, min_parallel_bytes: int = 100
     step = -(-size // parallel)
     parts = [(dest.with_suffix(dest.suffix + f".part{i}"), i * step, min(size, (i + 1) * step) - 1)
              for i in range(parallel)]
-    for attempt in range(5):
-        try:
-            with ThreadPoolExecutor(parallel) as ex:
-                list(ex.map(lambda a: _fetch_range(url, *a), parts))
+    def done(p: Path, start: int, end: int) -> bool:
+        return p.exists() and p.stat().st_size == end - start + 1
+
+    for attempt in range(20):
+        todo = [a for a in parts if not done(*a)]
+        if not todo:
             break
-        except OSError as e:  # network hiccup: resume the unfinished chunks
-            print(f"retry {attempt + 1}: {e}", flush=True)
+        if attempt:
+            print(f"resuming {len(todo)} unfinished chunks (attempt {attempt + 1})", flush=True)
+        with ThreadPoolExecutor(len(todo)) as ex:
+            for fut in [ex.submit(_fetch_range, url, *a) for a in todo]:
+                try:
+                    fut.result()
+                except OSError as e:  # network error: the chunk resumes on the next attempt
+                    print(f"chunk error: {e}", flush=True)
     for p, start, end in parts:
         if not p.exists() or p.stat().st_size != end - start + 1:
             raise SystemExit(f"incomplete chunk {p}")
