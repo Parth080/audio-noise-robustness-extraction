@@ -28,12 +28,11 @@ import torch
 import transformers
 
 from anr.asr import Decoding, WhisperASR, pick_device_and_dtype
+from anr.asr_config import MODEL, MODEL_REVISION
 from anr.data.pack import PackedStore
 from anr.metrics import METRICS_VERSION, NORM_VERSION, char_edits, normalize_text, word_edits
 from anr.mixing import mix_at_snr
 
-MODEL = "openai/whisper-large-v3-turbo"
-MODEL_REVISION = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
 REPLAY_TOL_DB = 1e-3
 
 
@@ -76,18 +75,19 @@ def main() -> None:
     ap.add_argument("--run-id", help="resume this run id")
     ap.add_argument("--adapter")
     ap.add_argument("--batch-size", type=int, default=16)
-    ap.add_argument("--limit-utts", type=int, help="smoke test: first N utterances per source")
+    ap.add_argument("--limit-utts", type=int, help="smoke test: first N utterances per source and language")
     args = ap.parse_args()
 
     grid_path, utt_path = Path(args.grid), Path(args.utterances)
     grid = [g for g in read_jsonl(grid_path)]
     utts = {u["utt_id"]: u for u in read_jsonl(utt_path)}
-    if args.limit_utts:
+    if args.limit_utts:  # smoke test: first N utterances per (source, language)
         keep, seen = set(), defaultdict(int)
         for g in sorted(grid, key=lambda g: g["utt_id"]):
-            if g["utt_id"] not in keep and seen[g["source"]] < args.limit_utts:
+            key = (g["source"], g["lang"])
+            if g["utt_id"] not in keep and seen[key] < args.limit_utts:
                 keep.add(g["utt_id"])
-                seen[g["source"]] += 1
+                seen[key] += 1
         grid = [g for g in grid if g["utt_id"] in keep]
 
     run_id = args.run_id or datetime.now(UTC).strftime(f"{args.run_name}-%Y%m%dT%H%M%SZ")
