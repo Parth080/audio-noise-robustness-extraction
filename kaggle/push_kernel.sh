@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Push a Kaggle notebook: kaggle/common.py + kaggle/<name>/<name>.py as one private script.
-# Usage: kaggle/push_kernel.sh <name> [gpu]   e.g. kaggle/push_kernel.sh prep_data
+# Usage: [TIMEOUT=seconds] kaggle/push_kernel.sh <name> [gpu]   e.g. kaggle/push_kernel.sh prep_data
+# GPU runs are pinned to the T4 and bounded by TIMEOUT (default 3 h) so a stuck run cannot burn quota.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 name="$1"; gpu="${2:-}"
@@ -25,4 +26,6 @@ cat > "$dir/kernel-metadata.json" <<META
   "kernel_sources": []
 }
 META
-kaggle kernels push -p "$dir"
+args=(-p "$dir")
+if [ "$gpu" = "gpu" ]; then args+=(--accelerator NvidiaTeslaT4 --timeout "${TIMEOUT:-10800}"); fi
+kaggle kernels push "${args[@]}"
