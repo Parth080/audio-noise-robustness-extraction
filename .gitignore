@@ -24,3 +24,7 @@ __pycache__/
 .vscode/
 .idea/
 .claude/
+
+# Secrets: any env file, anywhere
+*.env
+.env.*

@@ -1,0 +1,10 @@
+# Data manifests: frozen inputs for every experiment. Changing anything here
+# changes the manifests, so bump the relevant version in src/anr and rebuild.
+seed: 0
+raw_dir: artifacts/data/raw
+out_dir: data/manifests
+
+grid:
+  # Max utterances per speaker in the evaluation grid (null = keep all).
+  test_per_speaker_cap: {slurp: null, kathbath: 60}
+  devel_per_speaker_cap: {slurp: null, kathbath: 20}
