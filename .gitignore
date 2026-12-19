@@ -1,0 +1,26 @@
+# Internal planning notes (not public)
+.planning/
+
+# Large or generated files
+artifacts/
+data/raw/
+data/cache/
+*.ckpt
+*.safetensors
+*.bin
+*.wav
+*.flac
+*.mp3
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.env
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+.claude/
