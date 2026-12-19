@@ -29,14 +29,26 @@ def load_hf_token() -> None:
 
 
 def setup_code(extra_pip: list[str]) -> str:
-    """Unpack the committed code bundle and install extra packages. Returns the commit sha."""
-    bundle = glob.glob("/kaggle/input/**/code.tar.gz", recursive=True)
-    if not bundle:
-        raise SystemExit("code.tar.gz not found: attach the anr-code dataset")
+    """Copy the committed code bundle into CODE_DIR and install extras. Returns the commit sha.
+
+    Kaggle may auto-extract the uploaded code.tar.gz, so accept the archive or its contents.
+    """
+    import shutil
+
     CODE_DIR.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(bundle[0]) as tf:
-        tf.extractall(CODE_DIR, filter="data")
-    sha = Path(bundle[0]).with_name("COMMIT").read_text().strip()
+    bundle = glob.glob("/kaggle/input/**/code.tar.gz", recursive=True)
+    if bundle:
+        with tarfile.open(bundle[0]) as tf:
+            tf.extractall(CODE_DIR, filter="data")
+    else:
+        roots = [Path(p).parents[2] for p in glob.glob("/kaggle/input/**/src/anr/__init__.py", recursive=True)]
+        if len(roots) != 1:
+            raise SystemExit(f"expected one code bundle under /kaggle/input, found {roots}")
+        shutil.copytree(roots[0], CODE_DIR, dirs_exist_ok=True)
+    commits = glob.glob("/kaggle/input/**/COMMIT", recursive=True)
+    if len(commits) != 1:
+        raise SystemExit(f"expected one COMMIT file, found {commits}")
+    sha = Path(commits[0]).read_text().strip()
     if extra_pip:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", *extra_pip], check=True)
     os.environ["PYTHONPATH"] = str(CODE_DIR / "src")
