@@ -134,10 +134,11 @@ def slurp() -> None:
     out = RAW / "slurp"
     out.mkdir(parents=True, exist_ok=True)
     texts = {}
-    for split in ["train", "devel", "test"]:
-        p = fetch(f"https://raw.githubusercontent.com/pswietojanski/slurp/{SLURP_COMMIT}/dataset/slurp/{split}.jsonl",
-                  out / f"{split}.jsonl")
-        texts[split] = digest(p, "sha256")
+    # metadata.json maps each recording to its speaker (usrid); needed for speaker-disjoint splits.
+    for name in ["train.jsonl", "devel.jsonl", "test.jsonl", "metadata.json"]:
+        p = fetch(f"https://raw.githubusercontent.com/pswietojanski/slurp/{SLURP_COMMIT}/dataset/slurp/{name}",
+                  out / name)
+        texts[name] = digest(p, "sha256")
     archive = fetch(f"https://zenodo.org/api/records/{SLURP_ZENODO}/files/slurp_real.tar.gz/content",
                     out / "slurp_real.tar.gz")
     md5 = digest(archive, "md5")
