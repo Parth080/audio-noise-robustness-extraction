@@ -152,7 +152,11 @@ def kathbath(train_shards: int) -> None:
     picked = []
     for lang in ["hindi", "marathi"]:
         picked += [f for f in files if f.startswith(f"{lang}/valid-")]
-        picked += [f for f in files if f.startswith(f"{lang}/train-")][:train_shards]
+        # Train shards are ordered by speaker gender (female first, then male), so take
+        # shards from both ends to cover both.
+        train = [f for f in files if f.startswith(f"{lang}/train-")]
+        head = -(-train_shards // 2)
+        picked += train[:head] + train[len(train) - (train_shards - head):]
     shas = {}
     for f in picked:
         p = Path(hf_hub_download("ai4bharat/Kathbath", f, repo_type="dataset", revision=KATHBATH_REVISION,
@@ -166,7 +170,7 @@ def kathbath(train_shards: int) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("datasets", nargs="+", choices=["esc50", "slurp", "kathbath"])
-    ap.add_argument("--kathbath-train-shards", type=int, default=4, help="train shards per language (~0.5 GB each)")
+    ap.add_argument("--kathbath-train-shards", type=int, default=4, help="train shards per language, split between both ends (~0.5 GB each)")
     args = ap.parse_args()
     for name in args.datasets:
         {"esc50": esc50, "slurp": slurp, "kathbath": lambda: kathbath(args.kathbath_train_shards)}[name]()
