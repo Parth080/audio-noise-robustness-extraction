@@ -81,3 +81,13 @@ def test_pack_splits_into_shards(raw, tmp_path, monkeypatch):
     index = pack(root, items, tmp_path / "packed", "all")
     assert len({r["shard"] for r in index}) == len(items)
     assert len(PackedStore(tmp_path / "packed")) == len(items)
+
+
+def test_packed_noise_matches_file_trimming(raw, tmp_path):
+    from anr.data.esc50 import load_noise
+
+    root, items = raw
+    pack(root, items, tmp_path / "packed", "all")
+    got = PackedStore(tmp_path / "packed").load_noise_many(["n0"])["n0"]
+    want, _ = load_noise(root / "esc50" / "n.wav")
+    assert np.array_equal(got, want)

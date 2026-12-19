@@ -37,9 +37,9 @@ def trim_silence(x: np.ndarray, thresh: float = SILENCE_ABS) -> tuple[np.ndarray
     return x[idx[0] : idx[-1] + 1], int(idx[0]), int(idx[-1] + 1)
 
 
-def load_noise(path: str | Path) -> tuple[np.ndarray | None, dict]:
-    """Noise file -> (trimmed canonical clip, or None if rejected; stats)."""
-    raw, sr = sf.read(str(path), dtype="float32", always_2d=True)
+def load_noise(source) -> tuple[np.ndarray | None, dict]:
+    """Noise file path or file-like -> (trimmed canonical clip, or None if rejected; stats)."""
+    raw, sr = sf.read(source if hasattr(source, "read") else str(source), dtype="float32", always_2d=True)
     raw = to_mono(raw)
     trimmed, start, end = trim_silence(raw)
     stats = {

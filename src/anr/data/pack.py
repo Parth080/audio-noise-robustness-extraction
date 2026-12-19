@@ -104,14 +104,30 @@ class PackedStore:
     def __len__(self) -> int:
         return len(self._index)
 
-    def load_many(self, ids: list[str]) -> dict[str, np.ndarray]:
+    def _bytes(self, ids: list[str]):
         by_shard: dict[Path, set[str]] = defaultdict(set)
         for i in ids:
             by_shard[self._index[i]].add(i)
-        out = {}
         for shard, wanted in by_shard.items():
             t = pq.read_table(shard, columns=["id", "audio"], filters=[("id", "in", list(wanted))])
-            for i, b in zip(t.column("id").to_pylist(), t.column("audio").to_pylist(), strict=True):
-                audio, sr = sf.read(io.BytesIO(b), dtype="float32", always_2d=True)
-                out[i] = preprocess(audio, sr)
+            yield from zip(t.column("id").to_pylist(), t.column("audio").to_pylist(), strict=True)
+
+    def load_many(self, ids: list[str]) -> dict[str, np.ndarray]:
+        """Canonical speech audio (mono, 16 kHz) by id."""
+        out = {}
+        for i, b in self._bytes(ids):
+            audio, sr = sf.read(io.BytesIO(b), dtype="float32", always_2d=True)
+            out[i] = preprocess(audio, sr)
+        return out
+
+    def load_noise_many(self, ids: list[str]) -> dict[str, np.ndarray]:
+        """Trimmed canonical noise clips by id, using the same trimming as the manifests."""
+        from anr.data.esc50 import load_noise
+
+        out = {}
+        for i, b in self._bytes(ids):
+            clip, stats = load_noise(io.BytesIO(b))
+            if clip is None:
+                raise ValueError(f"noise {i} is rejected ({stats['reject_reason']}) but was requested")
+            out[i] = clip
         return out

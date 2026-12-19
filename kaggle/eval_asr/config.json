@@ -1,0 +1,7 @@
+{
+  "run_name": "baseline-smoke",
+  "grid": "data/manifests/grid_test.jsonl",
+  "limit_utts": 20,
+  "batch_size": 16,
+  "adapter": null
+}
