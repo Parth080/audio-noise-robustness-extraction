@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 name="$1"; gpu="${2:-}"
-KAGGLE_USER="${KAGGLE_USER:-parthabhang}"
+KAGGLE_USER="${KAGGLE_USER:?set KAGGLE_USER to your Kaggle username}"
 slug="anr-${name//_/-}"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT

@@ -3,7 +3,7 @@
 # Notebooks attach that dataset, so they always run an exact, known commit.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-KAGGLE_USER="${KAGGLE_USER:-parthabhang}"
+KAGGLE_USER="${KAGGLE_USER:?set KAGGLE_USER to your Kaggle username}"
 git diff --quiet HEAD -- || { echo "uncommitted changes: commit first" >&2; exit 1; }
 sha=$(git rev-parse HEAD)
 dir=$(mktemp -d)
