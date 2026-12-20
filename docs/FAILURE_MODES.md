@@ -28,6 +28,10 @@ Each entry gives the category, a concrete example (grid or clip ID), what was ex
 | Settings | `scripts/transcribe_noise.py`, forced English, greedy |
 | Consequence | A downstream extractor sees plausible-looking text even when nobody spoke. These transcripts are used as the labelled abstention inputs for the extractor ([`data/slu/`](../data/slu)) |
 
+### 2b. After LoRA training, the invented text looks like commands
+
+On the same 386 test-fold noise-only clips, the LoRA adapter (`lora-mix-20261220T153615Z`) still produces text on every clip, but now it reads like **voice-assistant commands**: "repeat" (118), "tell me" (41), "play" (19), "what's up" (16), "google" (13), "how do i do this" (10). The baseline produced filler such as "." and "Thank you.". Training on SLURP commands shifted Whisper's prior toward command words, so silence is filled with plausible commands. For an assistant this is riskier than filler, because a downstream extractor could act on it. It is the main case the extractor's abstention (and the planned DPO step) has to handle. Transcripts: produced with `scripts/transcribe_noise.py --adapter …`, forced English, greedy.
+
 ## 3. Misrecognised content words on clean audio
 
 | | |
