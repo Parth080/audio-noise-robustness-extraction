@@ -16,9 +16,26 @@ fi
 cat > "$dir/dataset-metadata.json" <<META
 {"title": "anr-code", "id": "$KAGGLE_USER/anr-code", "licenses": [{"name": "other"}]}
 META
+before=$(python3 -c "import time; print(time.time())")
 if kaggle datasets status "$KAGGLE_USER/anr-code" >/dev/null 2>&1; then
   kaggle datasets version -p "$dir" -m "code $sha" -q
 else
   kaggle datasets create -p "$dir" -q   # private by default
 fi
-echo "pushed code $sha"
+# Wait until Kaggle reports the dataset as updated after this upload (a "ready" status alone
+# can still refer to the previous version).
+for _ in $(seq 1 60); do
+  if python3 - "$KAGGLE_USER/anr-code" "$before" <<'PY'
+import sys
+from datetime import timezone
+from kaggle.api.kaggle_api_extended import KaggleApi
+api = KaggleApi(); api.authenticate()
+ref, before = sys.argv[1], float(sys.argv[2])
+d = next(d for d in api.dataset_list(mine=True, search=ref.split("/")[1]) if d.ref == ref)
+updated = d.last_updated if d.last_updated.tzinfo else d.last_updated.replace(tzinfo=timezone.utc)
+sys.exit(0 if updated.timestamp() > before else 1)
+PY
+  then echo "pushed code $sha (dataset updated)"; exit 0; fi
+  sleep 10
+done
+echo "timed out waiting for Kaggle to update anr-code" >&2; exit 1

@@ -9,7 +9,8 @@ KAGGLE_USER="${KAGGLE_USER:-parthabhang}"
 slug="anr-${name//_/-}"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-cat kaggle/common.py "kaggle/$name/$name.py" > "$dir/$name.py"
+# The notebook refuses to run unless the attached code bundle is exactly this commit.
+{ echo "EXPECTED_COMMIT = \"$(git rev-parse HEAD)\""; cat kaggle/common.py "kaggle/$name/$name.py"; } > "$dir/$name.py"
 if grep -qE 'hf_[A-Za-z0-9]{20,}|KGAT_' "$dir/$name.py"; then echo "refusing: token-like string in script" >&2; exit 1; fi
 cat > "$dir/kernel-metadata.json" <<META
 {

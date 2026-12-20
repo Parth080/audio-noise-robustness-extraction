@@ -49,6 +49,10 @@ def setup_code(extra_pip: list[str]) -> str:
     if len(commits) != 1:
         raise SystemExit(f"expected one COMMIT file, found {commits}")
     sha = Path(commits[0]).read_text().strip()
+    expected = globals().get("EXPECTED_COMMIT")
+    if expected and sha != expected:
+        raise SystemExit(f"attached code bundle is {sha[:7]}, expected {expected[:7]}: Kaggle served an older "
+                         "dataset version; re-run after it updates")
     if extra_pip:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", *extra_pip], check=True)
     os.environ["PYTHONPATH"] = str(CODE_DIR / "src")
