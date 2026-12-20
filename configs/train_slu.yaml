@@ -7,8 +7,8 @@ model_revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
 lora: {r: 16, alpha: 32, dropout: 0.05, target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]}
 train:
   epochs: 2
-  batch_size: 16
-  grad_accum: 1
+  batch_size: 4                # 16 per optimizer step via accumulation; batch 16 ran out of memory on a T4
+  grad_accum: 4                # (151,936-token vocabulary: the logits dominate memory)
   lr: 2.0e-4
   warmup_steps: 30
   weight_decay: 0.0
@@ -17,4 +17,4 @@ train:
   log_every_steps: 20
   save_every_steps: 100
   base_dtype: float16
-  gradient_checkpointing: false
+  gradient_checkpointing: true

@@ -56,6 +56,7 @@ def setup_code(extra_pip: list[str]) -> str:
     if extra_pip:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", *extra_pip], check=True)
     os.environ["PYTHONPATH"] = str(CODE_DIR / "src")
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less fragmentation
     sys.path.insert(0, str(CODE_DIR / "src"))
     print(f"code commit {sha}", flush=True)
     return sha
