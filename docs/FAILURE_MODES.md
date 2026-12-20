@@ -60,6 +60,16 @@ On the same 386 test-fold noise-only clips, the LoRA adapter (`lora-mix-20261220
 | Output | underwater topology … / एक अजार नौसो तिरसट में … |
 | Scope | Whisper writes English loanwords in Latin script, and numbers as words, where references use Devanagari and digits. Both count as errors at character level. Seen in the FLEURS feasibility run; not separately measured on Kathbath |
 
-## 6. Mac vs T4 decoding differences
+## 6. Extractor shortcut: refusing on formatting, not content (fixed in prompt v2)
+
+| | |
+|---|---|
+| Model | Extractor `slu-qwen15-20261220T203659Z` (Qwen2.5-1.5B-Instruct + LoRA, prompt `slu-prompt-v1`) |
+| Cause | Training commands were SLURP gold text (lowercase, no punctuation), while abstain examples were Whisper output on noise ("Thank you.", "Okay."). The model learned "capitalised or punctuated = refuse" |
+| Evidence | The same 400 clean-audio commands transcribed by baseline Whisper: **40.0%** false refusals as written, **0.8%** after lowercasing and removing punctuation. Noise-only abstention went from 99.2% to 75.6% |
+| Effect | Pipeline comparisons between ASR checkpoints measured their output *formatting*. The LoRA Whisper writes lowercase like SLURP, so it looked better on false refusals and much worse on abstention (7.3%) for that reason alone. Eval runs `slu-on-baseline-20261220T212700Z` and `slu-on-lora-mix-20261220T213023Z` are superseded |
+| Fix | Prompt `slu-prompt-v2` normalizes every transcript (training and evaluation) before the extractor sees it, and the extractor is retrained |
+
+## 7. Mac vs T4 decoding differences
 
 Not a model failure, but it limits reproducibility. The same baseline on a Kaggle T4 and on the laptop (MPS) agrees on corpus metrics to within 1.5 points, but **6.2% of transcripts differ** (20% for Marathi at 0 dB): small FP16 differences change greedy decoding on uncertain outputs. All checkpoint comparisons in [BENCHMARKS.md](BENCHMARKS.md) therefore use one device.

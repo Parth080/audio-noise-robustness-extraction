@@ -15,9 +15,13 @@ from __future__ import annotations
 
 import json
 
-from anr.metrics import SCHEMA_VERSION
+from anr.metrics import SCHEMA_VERSION, normalize_text
 
-PROMPT_VERSION = "slu-prompt-v1"
+PROMPT_VERSION = "slu-prompt-v2"
+# v2: transcripts are normalized (lowercase, punctuation removed) before prompting. In v1 the
+# training commands were lowercase SLURP text while the abstain examples were Whisper output
+# ("Thank you."), so the extractor learned to refuse anything capitalised or punctuated:
+# on the same 400 clean commands, false refusals were 40.0% as written vs 0.8% lowercased.
 # Transcripts are cut to this many characters (at a word boundary). SLURP's longest gold
 # transcript is 181 characters and 99.9% of English ASR outputs are under 105; only runaway
 # repetition loops on noise are longer, and those carry no usable command.
@@ -25,7 +29,8 @@ MAX_TRANSCRIPT_CHARS = 300
 
 
 def clip_transcript(text: str, limit: int = MAX_TRANSCRIPT_CHARS) -> str:
-    text = text.strip()
+    """Normalize (lowercase, no punctuation) and cut to `limit` characters at a word boundary."""
+    text = normalize_text(text)
     if len(text) <= limit:
         return text
     cut = text[:limit]
