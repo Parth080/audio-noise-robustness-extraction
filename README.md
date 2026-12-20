@@ -21,10 +21,13 @@ This project measures **Whisper large-v3-turbo** on clean and noisy speech, then
 - **Language feasibility check.** Whisper large-v3-turbo was run on clean FLEURS speech in 11 Indian languages, and the languages to study were chosen from the results. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 - **Deterministic noise mixing** ([`src/anr/mixing.py`](src/anr/mixing.py)). Noise is scaled to an exact SNR, using the speech's active-speech level so leading or trailing silence doesn't skew it. The noise segment is chosen by a seed, so the same utterance always gets the same noise. Mixes that would clip are turned down with one shared gain on speech and noise, which keeps the SNR intact. Silent inputs are rejected rather than mixed.
 - **Tests** cover achieved SNR against target, repeatability, the clean control, clipping, silent or empty input, and noise clips shorter than the speech.
+- **Frozen data manifests** ([`data/manifests/`](data/manifests)). Train/devel/test splits are disjoint by speaker, sentence and exact text. Noise is split by ESC-50 fold. The test grid is 4,256 utterances × 5 SNR tiers, and rebuilding it on a Mac and on Kaggle gives identical manifests.
+- **Baseline** of Whisper large-v3-turbo on the full test grid. From clean to 0 dB SNR, English WER rises 11.8% → 31.8% and Marathi CER 24.6% → 48.9%, much of it invented, repeated text. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+- **LoRA training code** with exact resume, verified locally: an interrupted-and-resumed run reproduces an uninterrupted run's losses step for step.
 
 ## Planned
 
-Data manifests with speaker-disjoint splits → baseline across all noise levels → LoRA fine-tuning on mixed clean and noisy audio → DPO alignment → chunked long-audio inference with latency and memory limits → SNR-vs-error plots and failure analysis.
+LoRA fine-tuning on mixed clean and noisy audio (GPU runs) → DPO alignment → chunked long-audio inference with latency and memory limits → SNR-vs-error plots and failure analysis.
 
 ## Run the tests
 

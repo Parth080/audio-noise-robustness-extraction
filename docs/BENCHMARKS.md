@@ -45,9 +45,34 @@ CER and WER are corpus-level: total edits divided by total reference characters 
 
 **Decision:** keep **Hindi** and **Marathi**, alongside English. Other languages are excluded, including some that scored well enough (Urdu, Tamil, Kannada), because their outputs can't be checked by a reader of the language on this project.
 
-## 2. Noise robustness baseline
+## 2. Noise robustness baseline (Whisper large-v3-turbo, no adaptation)
 
-*Pending.*
+**Run:** `baseline-mac-20261220T115912Z`, on the laptop (Apple M5 Pro, MPS, float16), code `bd64dff`, scoring `norm-v2`, 43 min for 21,280 rows, all rows `ok`.
+A cross-device check of the same grid on a Kaggle T4 is *pending*.
+
+| Setting | Value |
+|---|---|
+| Test grid | `data/manifests/grid_test.jsonl`: 4,256 test utterances from unseen speakers × 5 SNR tiers. Each utterance has the same ESC-50 fold-5 noise clip and offset at every tier |
+| Decoding | Greedy, language forced from the manifest, task = transcribe, max 440 new tokens |
+| Metrics | Corpus WER/CER (total edits / total reference words or characters). English uses Whisper's English normalizer; Hindi/Marathi use NFC + lowercase + punctuation removal, keeping combining marks |
+
+| Data | Metric | Clean | 15 dB | 10 dB | 5 dB | 0 dB |
+|---|---|---|---|---|---|---|
+| English (SLURP, 1,856 clips) | WER | 11.8% | 13.5% | 15.6% | 19.5% | 31.8% |
+| | CER | 6.7% | 7.3% | 8.7% | 11.3% | 21.0% |
+| Hindi (Kathbath, 1,200 clips) | WER | 33.7% | 35.1% | 36.9% | 40.3% | 49.5% |
+| | CER | 11.2% | 12.3% | 13.3% | 15.6% | 22.3% |
+| Marathi (Kathbath, 1,200 clips) | WER | 82.2% | 91.0% | 92.3% | 100.8% | 117.8% |
+| | CER | 24.6% | 28.1% | 29.8% | 34.7% | 48.9% |
+
+**Observations**
+
+- Errors rise steadily as noise gets louder. From clean to 0 dB, English WER nearly triples (11.8% → 31.8%), Hindi CER doubles (11.2% → 22.3%), and Marathi CER doubles (24.6% → 48.9%).
+- At 0 dB much of the damage is **invented text**, not just misheard words. Marathi insertions rise from 1,508 to 4,566 words against 13,341 reference words, and 41 of 1,200 Marathi outputs fall into a repetition loop (the same word four or more times in a row), against 0 when clean. Hindi shows 17 loops at 0 dB; English shows 1.
+- Marathi WER above 100% at 0 dB comes from those insertions; CER is the more stable measure for Marathi and Hindi.
+- Clean-audio errors include genuine misrecognitions ("pizza" → "pasta", "risotto" → "results") as well as spelling variants that the standard normalizer does not merge ("lasagne"/"lasagna").
+
+**Limitations:** read speech (Kathbath) and short commands (SLURP) only. Kathbath is capped at 60 utterances per speaker in the grid. ESC-50 noise is looped when it is shorter than the utterance (recorded per row as `noise_repeated`).
 
 ## 3. LoRA and DPO comparisons
 
