@@ -128,6 +128,39 @@ Cross-device check: the same grid on a Kaggle Tesla T4 (run `baseline-20261220T1
 
 **Limitations:** one training run with one set of hyperparameters and no tuning on devel. The English improvement mixes domain adaptation with noise robustness and the two are not separated here. Test noise is ESC-50 fold 5 only.
 
-## 4. DPO alignment
+## 4. Intent and slot extraction (English, SLURP)
+
+**Extractor:** `slu-qwen15-v2-20261220T213649Z`. Qwen2.5-1.5B-Instruct (`989aa79`) + LoRA r=16 on all attention and MLP projections, trained on Kaggle (T4) with [`configs/train_slu.yaml`](../configs/train_slu.yaml): 7,836 unique SLURP train sentences (gold transcripts) plus 1,173 abstain examples (baseline Whisper transcripts of train-fold noise-only clips, plus the empty transcript). Two epochs, 1,126 steps of 16, 42 min. Prompt `slu-prompt-v2`: transcripts are lowercased and punctuation-stripped (the v1 extractor learned a formatting shortcut; see [FAILURE_MODES.md](FAILURE_MODES.md)). The extractor is frozen for all comparisons below. Greedy decoding with the adapter merged, on the laptop (MPS).
+
+**Metrics:** intent accuracy over all speech items, where an abstention counts as wrong. Slot F1 is micro-averaged over (type, value) pairs with repeated slots counted, and values are normalized with Whisper's English normalizer ("seven am" = "7 am"). False refusal: abstaining on speech. Noise-only refusal: abstaining on an ESC-50 test-fold clip that contains no speech, transcribed by the same ASR model. Every output was valid JSON (schema pass 100%) in all runs.
+
+**Oracle-transcript control** (`slu2-oracle-20261220T222150Z`): with perfect transcripts the extractor reaches **89.9% intent accuracy and 79.0% slot F1**, with 0.1% false refusals and 97.7% of noise-only transcripts refused. This is the ceiling for the transcription comparisons below.
+
+**Through ASR transcripts** (runs `slu2-on-baseline-20261220T222306Z` and `slu2-on-lora-mix-20261220T222616Z`, the same 1,856 test utterances × 5 SNR tiers):
+
+| SNR | Intent acc: baseline ASR → LoRA ASR | Slot F1: baseline → LoRA | False refusal: baseline → LoRA |
+|---|---|---|---|
+| clean | 84.3% → **87.8%** | 63.0% → **67.5%** | 0.6% → 0.3% |
+| 15 dB | 82.6% → **86.6%** | 62.2% → **66.4%** | 1.1% → 0.4% |
+| 10 dB | 80.9% → **85.7%** | 61.3% → **65.1%** | 1.3% → 0.3% |
+| 5 dB | 76.4% → **83.1%** | 58.1% → **62.4%** | 1.9% → 0.5% |
+| 0 dB | 67.5% → **78.2%** | 53.8% → **58.7%** | 3.2% → 0.6% |
+| *oracle* | *89.9%* | *79.0%* | *0.1%* |
+
+| Noise-only clips (no speech) correctly refused | |
+|---|---|
+| baseline ASR transcripts | **97.7%** |
+| LoRA ASR transcripts | **19.2%** |
+
+**Observations**
+
+- Better transcripts give better understanding at every SNR. The intent-accuracy gain grows with noise, from +3.5 points clean to +10.7 points at 0 dB, and slot F1 rises by 4–5 points at every tier.
+- On clean audio the LoRA pipeline is within 2.1 points of the oracle on intent accuracy (87.8% vs 89.9%). Most of the remaining intent error is in the extractor, not in transcription. Slots are more sensitive to transcription errors: 67.5% vs 79.0% even on clean audio.
+- **Safety regression:** when nobody speaks, the pipeline built on the LoRA Whisper refuses only 19.2% of the time, against 97.7% with the baseline Whisper. The LoRA Whisper fills noise with command-like text ("repeat", "tell me", "play"), which the extractor cannot tell apart from a real short command. Better transcription of speech has made the system more likely to act when nobody spoke. This is the main target for the alignment step.
+- The superseded v1 extractor runs (`slu-on-baseline-20261220T212700Z`, `slu-on-lora-mix-20261220T213023Z`) are not used; they measured output formatting.
+
+**Limitations:** English only (no labelled Hindi/Marathi SLU data). The noise-only set (386 clips) is one definition of "insufficient evidence"; heavily masked speech is not labelled as unintelligible. One extractor training run.
+
+## 5. DPO alignment
 
 *Pending.*

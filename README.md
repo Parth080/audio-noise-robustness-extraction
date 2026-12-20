@@ -26,9 +26,11 @@ This project measures **Whisper large-v3-turbo** on clean and noisy speech, then
 - **LoRA training code** with exact resume, verified locally: an interrupted-and-resumed run reproduces an uninterrupted run's losses step for step. On Kaggle, a run stopped in one session resumes in a new session from a checkpoint synced to the Hugging Face Hub.
 - **LoRA adaptation** (12,000 clips, 70% noisy, one epoch on a T4) improves every language and noise level with no clean-audio regression. Character error rate at 0 dB SNR: English 21.0% → 14.2%, Hindi 22.3% → 16.8%, Marathi 48.9% → 25.4%. Repetition loops across the test grid fall from 83 to 6. English gains are mostly domain adaptation; Hindi gains grow with noise. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md).
 
+- **Intent/slot extraction** with a fine-tuned Qwen2.5-1.5B-Instruct (LoRA). With perfect transcripts: 89.9% intent accuracy, 79.0% slot F1. Through the LoRA Whisper's transcripts, intent accuracy at 0 dB SNR rises from 67.5% to 78.2%. But on noise with no speech, that pipeline refuses only 19.2% of the time (97.7% with the baseline Whisper), because the adapted Whisper invents command-like text. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
 ## Planned
 
-Intent/slot extraction on the transcripts (fine-tuned small text model, plus an oracle-transcript control) → DPO alignment → chunked long-audio inference with latency and memory limits → SNR-vs-error plots and failure analysis.
+DPO alignment against invented text (especially command-like output on noise) → chunked long-audio inference with latency and memory limits → SNR-vs-error plots and failure analysis.
 
 ## Run the tests
 
