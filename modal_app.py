@@ -68,3 +68,49 @@ def _clean_commit() -> str:
     if subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], check=False).returncode != 0:
         raise SystemExit("uncommitted changes: commit first so the run maps to a commit")
     return subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+
+
+TRAIN_DATA = ["data/manifests/*", "data/audio/**"]
+
+
+@app.function(image=image, gpu="T4", volumes={str(VOL): volume}, secrets=[hf_secret], cpu=2, memory=12288,
+              timeout=45 * 60)
+def train_smoke(code_commit: str, stop_after: int = 12) -> dict:
+    """T4 smoke test: train, stop at `stop_after`, restart the process, resume to the end of one epoch."""
+    import json
+    from datetime import UTC, datetime
+
+    import torch
+
+    _hf_env()
+    print("gpu:", torch.cuda.get_device_name(0), "capability", torch.cuda.get_device_capability(0), flush=True)
+    _ensure_data(TRAIN_DATA)
+    run_id = datetime.now(UTC).strftime("lora-smoke-%Y%m%dT%H%M%SZ")
+    base = ["python", "scripts/train_asr.py", "--config", "configs/train_asr_smoke.yaml", "--data-root", str(DATA),
+            "--out", str(RUNS), "--run-id", run_id, "--code-commit", code_commit]
+    subprocess.run([*base, "--stop-after-steps", str(stop_after)], cwd=ROOT, check=True)  # process 1
+    volume.commit()
+    subprocess.run(base, cwd=ROOT, check=True)  # process 2: must resume from the checkpoint
+    volume.commit()
+    run_dir = RUNS / run_id
+    return {"run_id": run_id, "run": json.loads((run_dir / "run.json").read_text()),
+            "first_batch": json.loads((run_dir / "first_batch.json").read_text()),
+            "log": [json.loads(line) for line in (run_dir / "train_log.jsonl").read_text().splitlines()]}
+
+
+@app.local_entrypoint()
+def smoke():
+    import json
+    from pathlib import Path
+
+    commit = _clean_commit()
+    out = train_smoke.remote(commit)
+    dest = Path("artifacts/runs") / out["run_id"]
+    dest.mkdir(parents=True, exist_ok=True)
+    (dest / "smoke_summary.json").write_text(json.dumps(out, indent=2, ensure_ascii=False, default=str))
+    print(json.dumps({k: out["run"].get(k) for k in ("status", "resumed_from", "state_not_restored", "optimizer_steps",
+                                                     "peak_vram_gb", "trainable_params", "lora_modules_resolved",
+                                                     "wall_seconds_this_session", "device_name")}, indent=1))
+    for rec in out["log"]:
+        print(rec)
+    print("saved", dest / "smoke_summary.json")
