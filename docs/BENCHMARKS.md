@@ -48,7 +48,7 @@ CER and WER are corpus-level: total edits divided by total reference characters 
 ## 2. Noise robustness baseline (Whisper large-v3-turbo, no adaptation)
 
 **Run:** `baseline-mac-20261220T115912Z`, on the laptop (Apple M5 Pro, MPS, float16), code `bd64dff`, scoring `norm-v2`, 43 min for 21,280 rows, all rows `ok`.
-A cross-device check of the same grid on a Kaggle T4 is *pending*.
+Cross-device check: the same grid on a Kaggle Tesla T4 (run `baseline-20261220T113908Z`, code `6ea0e17`, re-scored with `norm-v2`) gives corpus metrics within 0.1 points for English and within 1.5 points for Hindi/Marathi (worst case: Marathi 0 dB WER 116.3% on T4 vs 117.8% on MPS). But only 93.8% of transcripts are identical: 99% for English and as low as 80% for Marathi at 0 dB, because small FP16 differences change greedy decoding on uncertain outputs. **Every checkpoint comparison is therefore run on the same device (the laptop, MPS).**
 
 | Setting | Value |
 |---|---|
