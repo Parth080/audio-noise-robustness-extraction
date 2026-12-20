@@ -135,3 +135,14 @@ def test_unknown_intent_is_flagged():
 def test_no_slots_anywhere_gives_undefined_f1():
     s, _ = score_extractions([ref("alarm_query")], [out("alarm_query")])
     assert s.summary()["slot_f1"] is None
+
+
+def test_english_normalizer_handles_numbers_and_spelling():
+    assert normalize_text("wake me up at five am", "en") == normalize_text("Wake me up at 5am", "en")
+    assert normalize_text("set the colour", "en") == normalize_text("Set the color.", "en")
+    assert word_edits(["wake me up at five am"], ["Wake me up at 5am."], lang="en").errors == 0
+
+
+def test_english_normalizer_not_applied_to_other_languages():
+    assert normalize_text("नमस्ते, दुनिया!", "hi") == "नमस्ते दुनिया"
+    assert normalize_text("five", "hi") == "five"

@@ -1,9 +1,11 @@
 """Transcript and extraction metrics.
 
 Transcription (version NORM_VERSION):
-- Text is normalized with `normalize_text`: Unicode NFC, lowercase, punctuation and
+- Hindi/Marathi (and any non-English text): Unicode NFC, lowercase, punctuation and
   symbols replaced by spaces, whitespace collapsed. Combining marks (Indic vowel
   signs, viramas) are kept.
+- English: Whisper's standard English normalizer first (numbers to digits, British to
+  American spelling, contractions, fillers removed), then the steps above.
 - WER/CER are corpus-level: total edits / total reference words (or characters).
   Substitution, deletion and insertion counts are returned so errors can be analyzed.
 
@@ -26,12 +28,29 @@ from dataclasses import asdict, dataclass
 
 import jiwer
 
-NORM_VERSION = "norm-v1"
+NORM_VERSION = "norm-v2"  # v2: Whisper English normalizer for lang="en"
 SCHEMA_VERSION = "schema-v1"
 METRICS_VERSION = "metrics-v1"
 
 
-def normalize_text(text: str) -> str:
+_ENGLISH = None
+
+
+def _english_normalizer():
+    global _ENGLISH
+    if _ENGLISH is None:
+        from pathlib import Path
+
+        from transformers.models.whisper.english_normalizer import EnglishTextNormalizer
+
+        spelling = Path(__file__).parent / "resources" / "whisper_english_spelling.json"
+        _ENGLISH = EnglishTextNormalizer(json.loads(spelling.read_text()))
+    return _ENGLISH
+
+
+def normalize_text(text: str, lang: str | None = None) -> str:
+    if lang == "en":
+        text = _english_normalizer()(text)
     text = unicodedata.normalize("NFC", text).lower()
     text = "".join(" " if unicodedata.category(c)[0] in "PS" else c for c in text)
     return re.sub(r"\s+", " ", text).strip()
@@ -61,17 +80,17 @@ def _counts(out, ref_len: int) -> EditCounts:
     return EditCounts(out.substitutions, out.deletions, out.insertions, out.hits, ref_len)
 
 
-def word_edits(refs: list[str], hyps: list[str]) -> EditCounts:
+def word_edits(refs: list[str], hyps: list[str], lang: str | None = None) -> EditCounts:
     """Corpus word edits over normalized text. Empty references are not allowed."""
-    refs_n, hyps_n = [normalize_text(r) for r in refs], [normalize_text(h) for h in hyps]
+    refs_n, hyps_n = [normalize_text(r, lang) for r in refs], [normalize_text(h, lang) for h in hyps]
     if any(not r for r in refs_n):
         raise ValueError("empty reference after normalization")
     return _counts(jiwer.process_words(refs_n, hyps_n), sum(len(r.split()) for r in refs_n))
 
 
-def char_edits(refs: list[str], hyps: list[str]) -> EditCounts:
+def char_edits(refs: list[str], hyps: list[str], lang: str | None = None) -> EditCounts:
     """Corpus character edits over normalized text (spaces count as characters)."""
-    refs_n, hyps_n = [normalize_text(r) for r in refs], [normalize_text(h) for h in hyps]
+    refs_n, hyps_n = [normalize_text(r, lang) for r in refs], [normalize_text(h, lang) for h in hyps]
     if any(not r for r in refs_n):
         raise ValueError("empty reference after normalization")
     return _counts(jiwer.process_characters(refs_n, hyps_n), sum(len(r) for r in refs_n))
