@@ -210,18 +210,34 @@ def main() -> None:
         for old in sorted(run_dir.glob("ckpt-*"), key=lambda p: int(p.name.split("-")[1]))[:-2]:
             shutil.rmtree(old)
 
+    def prepare(epoch: int, batch: list[dict]) -> tuple[list[tuple], dict]:
+        """CPU work for one batch. Deterministic and free of global RNG use, so prefetching it
+        in a background thread does not change results or resume exactness."""
+        draws = [mix.draw(epoch, u["utt_id"], noise_ids) for u in batch]
+        speech = store.load_many([u["utt_id"] for u in batch])
+        noise = store.load_noise_many(sorted({d[1] for d in draws if d[1]}))
+        audios = [make_example(speech[u["utt_id"]], noise.get(d[1]), d[0], d[2]) for u, d in zip(batch, draws, strict=True)]
+        feats = fe(audios, sampling_rate=16000, return_tensors="np").input_features
+        return draws, collate(list(feats), [labels[u["utt_id"]] for u in batch], tok.pad_token_id)
+
+    from concurrent.futures import ThreadPoolExecutor
+
+    pool = ThreadPoolExecutor(max_workers=1)
     log = (run_dir / "train_log.jsonl").open("a")
     t0, seen, micro = time.time(), 0, 0
+    data_wait, compute = 0.0, 0.0
     for epoch in range(start_epoch, tc["epochs"]):
         epoch_batches = length_buckets(train, bs, np.random.default_rng(derive_seed(seed, "batches", str(epoch))))
-        for b_idx in range(start_batch if epoch == start_epoch else 0, len(epoch_batches)):
+        first = start_batch if epoch == start_epoch else 0
+        nxt = pool.submit(prepare, epoch, epoch_batches[first]) if first < len(epoch_batches) else None
+        for b_idx in range(first, len(epoch_batches)):
             batch = epoch_batches[b_idx]
-            draws = [mix.draw(epoch, u["utt_id"], noise_ids) for u in batch]
-            speech = store.load_many([u["utt_id"] for u in batch])
-            noise = store.load_noise_many(sorted({d[1] for d in draws if d[1]}))
-            audios = [make_example(speech[u["utt_id"]], noise.get(d[1]), d[0], d[2]) for u, d in zip(batch, draws, strict=True)]
-            feats = fe(audios, sampling_rate=16000, return_tensors="np").input_features
-            inputs = collate(list(feats), [labels[u["utt_id"]] for u in batch], tok.pad_token_id)
+            tw = time.time()
+            draws, inputs = nxt.result()
+            data_wait += time.time() - tw
+            if b_idx + 1 < len(epoch_batches):  # overlap the next batch's CPU work with this step's GPU work
+                nxt = pool.submit(prepare, epoch, epoch_batches[b_idx + 1])
+            tc0 = time.time()
             if step == 0 and micro == 0 and resumed_from is None:
                 ex = inputs["labels"][0]
                 (run_dir / "first_batch.json").write_text(json.dumps({
@@ -238,6 +254,7 @@ def main() -> None:
             micro += 1
             seen += len(batch)
             if micro % accum:
+                compute += time.time() - tc0
                 continue
             scaler.unscale_(opt)
             gnorm = torch.nn.utils.clip_grad_norm_(params, tc["max_grad_norm"])
@@ -246,9 +263,13 @@ def main() -> None:
             sched.step()
             opt.zero_grad(set_to_none=True)
             step += 1
+            if device == "cuda":
+                torch.cuda.synchronize()
+            compute += time.time() - tc0
             if step % tc["log_every_steps"] == 0 or step == total_steps:
                 rec = {"step": step, "epoch": epoch, "loss": round(loss.item() * accum, 4), "lr": sched.get_last_lr()[0],
                        "grad_norm": round(float(gnorm), 4), "samples_per_s": round(seen / (time.time() - t0), 2),
+                       "data_wait_s": round(data_wait, 1), "compute_s": round(compute, 1),
                        "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2) if device == "cuda" else None}
                 log.write(json.dumps(rec) + "\n")
                 log.flush()
@@ -261,10 +282,12 @@ def main() -> None:
                 return
         start_batch = 0
 
+    pool.shutdown()
     save(tc["epochs"], 0)
     model.save_pretrained(run_dir / "adapter")
     run.update(status="complete", finished_at=datetime.now(UTC).isoformat(), optimizer_steps=step,
                wall_seconds_this_session=round(time.time() - t0, 1), samples_this_session=seen,
+               data_wait_seconds=round(data_wait, 1), compute_seconds=round(compute, 1),
                peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if device == "cuda" else None)
     (run_dir / "run.json").write_text(json.dumps(run, indent=2, default=str))
     print("done", run_id, flush=True)
