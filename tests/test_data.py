@@ -61,7 +61,8 @@ def _write_slurp_fixture(d, n_speakers=20):
                 mrecs[f] = mrecs[f.replace("-headset", "")] = {"recid": sid * 100 + s, "usrid": f"U{s}"}
             text = "same text everywhere" if k == 0 else f"{official} sentence {k}"
             lines.append(json.dumps({"slurp_id": sid, "sentence": text, "sentence_annotation": text,
-                                     "intent": "alarm_set", "recordings": recs}))
+                                     "intent": "set" if k == 1 else "alarm_set", "scenario": "alarm",
+                                     "action": "set", "recordings": recs}))
             meta[str(sid)] = {"recordings": mrecs}
             sid += 1
         (d / f"{official}.jsonl").write_text("\n".join(lines) + "\n")
@@ -84,3 +85,10 @@ def test_slurp_split_is_deterministic(tmp_path):
     _write_slurp_fixture(tmp_path)
     rows = load_rows(tmp_path)
     assert assign_splits(rows, 0)[0] == assign_splits(rows, 0)[0]
+
+
+def test_slurp_intent_is_scenario_action_even_when_raw_field_is_malformed(tmp_path):
+    _write_slurp_fixture(tmp_path)
+    rows = load_rows(tmp_path)
+    assert {r["intent"] for r in rows} == {"alarm_set"}
+    assert "set" in {r["intent_raw"] for r in rows}  # the malformed raw value is kept for traceability

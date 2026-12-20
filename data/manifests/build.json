@@ -27,13 +27,14 @@
       5.0,
       0.0
     ],
-    "norm": "norm-v1",
+    "norm": "norm-v2",
     "slurp_split": "slurp-split-v1",
     "kathbath_split": "kathbath-split-v2",
     "noise": "noise-v2",
     "python": "3.13.18",
     "numpy": "2.1.3",
-    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39"
+    "platform": "Linux-6.18.55+-x86_64-with-glibc2.39",
+    "slurp_labels": "slurp-labels-v2"
   },
   "sources": {
     "slurp": {
@@ -172,7 +173,14 @@
   "outputs_sha256": {
     "grid_devel.jsonl": "17450ee030384a89a8c9843e8603a9c12fae4b4be908942fd10a857f8859d130",
     "grid_test.jsonl": "559501c967cbe00953035a60aaea6bfbb2132ef74bf868bd23164fe8c29663c9",
-    "utterances.jsonl": "dde000d2bd271b141a9eb1cc5f1fcbf6d088ff61380e26ff9415f4df33d02d4e",
+    "utterances.jsonl": "2bd06bea4feeb50e8daeb79d667e6e898ee5e0016109baaffa8ea1dbd9728c65",
     "noise.jsonl": "0513d1958c501e789319c221e3778101ccddf43d7adb579851427ca532c06ba5"
-  }
+  },
+  "revisions": [
+    {
+      "at": "2026-12-20T15:52:07.568630+00:00",
+      "file": "utterances.jsonl",
+      "change": "SLURP intent = scenario_action (346 rows from 229 records had an action-only raw intent); added intent_raw and label_version; norm_version -> norm-v2. Splits, ids, texts, audio, noise and grids unchanged (grids differ from a Mac rebuild only by 1e-6 in rounded gain)."
+    }
+  ]
 }

@@ -6,6 +6,10 @@ assign every speaker to one split. A recording is kept only if its sentence spli
 its speaker split agree. Only close-talk (headset) recordings are used, as the clean
 source for controlled noise mixing; far-field recordings already contain room noise
 and reverberation.
+
+Intent labels are built as `<scenario>_<action>`, SLURP's own intent definition. The raw
+`intent` field disagrees with that for 229 of 16,521 records (it holds only the action,
+e.g. "query" for weather_query); it is kept as `intent_raw`.
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ SLOT_RE = re.compile(r"\[\s*([^:\]]+?)\s*:\s*([^\]]*?)\s*\]")
 OFFICIAL_SPLITS = {"train": "train", "devel": "devel", "test": "test"}
 SPEAKER_FRACTIONS = {"train": 0.6, "devel": 0.15, "test": 0.25}
 SPLIT_VERSION = "slurp-split-v1"
+LABEL_VERSION = "slurp-labels-v2"  # v2: intent = scenario_action (229 raw records hold only the action)
 
 
 def parse_annotation(annotation: str) -> list[dict]:
@@ -52,7 +57,9 @@ def load_rows(raw_dir: Path) -> list[dict]:
                     "audio_relpath": f"slurp_real/{r['file']}",
                     "official_split": official,
                     "text": d["sentence"],
-                    "intent": d["intent"],
+                    "intent": f"{d['scenario']}_{d['action']}",
+                    "intent_raw": d["intent"],
+                    "label_version": LABEL_VERSION,
                     "slots": parse_annotation(d["sentence_annotation"]),
                     "label_source": "slurp sentence_annotation (crowdsourced, official release)",
                 })
