@@ -31,7 +31,7 @@ import transformers
 import yaml
 
 from anr.metrics import METRICS_VERSION, reference_extraction, score_extractions
-from anr.slu import PROMPT_VERSION, messages
+from anr.slu import PROMPT_VERSION, clip_transcript, messages
 
 
 def read_jsonl(p: Path) -> list[dict]:
@@ -85,24 +85,27 @@ def main() -> None:
 
     tok = AutoTokenizer.from_pretrained(cfg["model"], revision=cfg["model_revision"], padding_side="left")
     base = AutoModelForCausalLM.from_pretrained(cfg["model"], revision=cfg["model_revision"], dtype=dtype)
-    model = PeftModel.from_pretrained(base, args.adapter).to(device).eval()
+    # Merge the adapter into the base weights for faster generation. Every condition is scored with the
+    # same merged model, so comparisons between transcript sources are unaffected.
+    model = PeftModel.from_pretrained(base, args.adapter).merge_and_unload().to(device).eval()
 
     run_id = datetime.now(UTC).strftime(f"{args.run_name}-%Y%m%dT%H%M%SZ")
     out = Path(args.out) / run_id
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
-    outputs: dict[str, str] = {}
-    order = sorted(items, key=lambda it: len(it["transcript"]))  # similar lengths per batch, less padding
-    for i in range(0, len(order), args.batch_size):
-        batch = order[i : i + args.batch_size]
-        prompts = [tok.apply_chat_template(messages(it["transcript"]), add_generation_prompt=True, tokenize=False)
-                   for it in batch]
+    # Greedy decoding is deterministic per prompt, so each distinct transcript is generated once.
+    unique = sorted({clip_transcript(it["transcript"]) for it in items}, key=len)  # similar lengths per batch
+    answers: dict[str, str] = {}
+    for i in range(0, len(unique), args.batch_size):
+        batch = unique[i : i + args.batch_size]
+        prompts = [tok.apply_chat_template(messages(t), add_generation_prompt=True, tokenize=False) for t in batch]
         enc = tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(device)
         with torch.inference_mode():
             gen = model.generate(**enc, max_new_tokens=128, do_sample=False, pad_token_id=tok.pad_token_id)
-        for it, g in zip(batch, gen[:, enc["input_ids"].shape[1] :], strict=True):
-            outputs[it["id"]] = tok.decode(g, skip_special_tokens=True)
-        print(f"{min(i + args.batch_size, len(order))}/{len(order)}", flush=True)
+        for t, g in zip(batch, gen[:, enc["input_ids"].shape[1] :], strict=True):
+            answers[t] = tok.decode(g, skip_special_tokens=True)
+        print(f"{min(i + args.batch_size, len(unique))}/{len(unique)} unique transcripts", flush=True)
+    outputs = {it["id"]: answers[clip_transcript(it["transcript"])] for it in items}
 
     refs = []
     for it in items:
@@ -131,6 +134,7 @@ def main() -> None:
     run = {"run_id": run_id, "stage": "eval_slu", "status": "complete", "extractor_adapter": args.adapter,
            "extractor_model": cfg["model"], "extractor_revision": cfg["model_revision"], "prompt_version": PROMPT_VERSION,
            "transcripts": args.transcripts, "noise_transcripts": args.noise, "n_items": len(items),
+           "n_unique_transcripts": len(answers), "adapter_merged": True,
            "decoding": {"do_sample": False, "max_new_tokens": 128}, "device": device, "dtype": str(dtype),
            "versions": {"python": platform.python_version(), "torch": torch.__version__,
                         "transformers": transformers.__version__},
