@@ -7,6 +7,7 @@ from anr.metrics import (
     char_edits,
     normalize_text,
     parse_extraction,
+    reference_extraction,
     score_extractions,
     word_edits,
 )
@@ -146,3 +147,13 @@ def test_english_normalizer_handles_numbers_and_spelling():
 def test_english_normalizer_not_applied_to_other_languages():
     assert normalize_text("नमस्ते, दुनिया!", "hi") == "नमस्ते दुनिया"
     assert normalize_text("five", "hi") == "five"
+
+
+def test_english_slot_values_match_across_number_formats():
+    ref = reference_extraction("alarm_set", [{"type": "time", "value": "seven am"}], lang="en")
+    s, _ = score_extractions([ref], [out("alarm_set", [("time", "7 AM")])], lang="en")
+    assert (s.slot_tp, s.slot_fp, s.slot_fn) == (1, 0, 0)
+
+
+def test_reference_extraction_for_unintelligible():
+    assert reference_extraction(None, []) == Extraction(None, (), True)

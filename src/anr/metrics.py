@@ -30,7 +30,7 @@ import jiwer
 
 NORM_VERSION = "norm-v2"  # v2: Whisper English normalizer for lang="en"
 SCHEMA_VERSION = "schema-v1"
-METRICS_VERSION = "metrics-v1"
+METRICS_VERSION = "metrics-v2"  # v2: slot values normalized with the language normalizer
 
 
 _ENGLISH = None
@@ -106,8 +106,11 @@ class Extraction:
     abstain: bool
 
 
-def parse_extraction(raw: str) -> tuple[Extraction | None, str | None]:
+def parse_extraction(raw: str, lang: str | None = None) -> tuple[Extraction | None, str | None]:
     """Parse model output into an Extraction. Returns (parsed, error); one of them is None.
+
+    Slot values are normalized with `normalize_text(value, lang)`, so for English "seven am"
+    and "7 am" compare equal, as they do for transcripts.
 
     The first {...} block in the text is used, so short wrappers like code fences are tolerated.
     """
@@ -131,7 +134,7 @@ def parse_extraction(raw: str) -> tuple[Extraction | None, str | None]:
     for s in slots_raw:
         if not (isinstance(s, dict) and isinstance(s.get("type"), str) and isinstance(s.get("value"), str)):
             return None, "bad_slot"
-        slots.append((s["type"].strip().lower(), normalize_text(s["value"])))
+        slots.append((s["type"].strip().lower(), normalize_text(s["value"], lang)))
     if abstain:
         if intent not in (None, "") or slots:
             return None, "abstain_with_content"
@@ -176,10 +179,19 @@ class ExtractionScores:
         }
 
 
+def reference_extraction(intent: str | None, slots: list[dict], lang: str | None = None) -> Extraction:
+    """Gold labels in the same normalized form that `parse_extraction` produces."""
+    if intent is None:
+        return Extraction(None, (), True)
+    return Extraction(intent.strip().lower(),
+                      tuple((s["type"].strip().lower(), normalize_text(s["value"], lang)) for s in slots), False)
+
+
 def score_extractions(
     refs: list[Extraction],
     raw_outputs: list[str],
     known_intents: set[str] | None = None,
+    lang: str | None = None,
 ) -> tuple[ExtractionScores, list[dict]]:
     """Score raw model outputs against references.
 
@@ -191,7 +203,7 @@ def score_extractions(
     s = ExtractionScores(len(refs), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
     records = []
     for ref, raw in zip(refs, raw_outputs, strict=True):
-        pred, err = parse_extraction(raw)
+        pred, err = parse_extraction(raw, lang)
         rec = {"schema_ok": pred is not None, "schema_error": err, "ref_abstain": ref.abstain}
         if pred is not None:
             s.schema_pass += 1
