@@ -74,6 +74,60 @@ Cross-device check: the same grid on a Kaggle Tesla T4 (run `baseline-20261220T1
 
 **Limitations:** read speech (Kathbath) and short commands (SLURP) only. Kathbath is capped at 60 utterances per speaker in the grid. ESC-50 noise is looped when it is shorter than the utterance (recorded per row as `noise_repeated`).
 
-## 3. LoRA and DPO comparisons
+## 3. LoRA adaptation on a clean/noisy mix
+
+**Training run:** `lora-mix-20261220T153615Z` (Kaggle Tesla T4, code `5b2bafa`, config [`configs/train_asr.yaml`](../configs/train_asr.yaml)). 12,000 train-split clips (6,000 SLURP English, 3,000 Kathbath Hindi, 3,000 Kathbath Marathi), one epoch, 750 optimizer steps of 16 clips. 70% of clips are mixed with train-fold ESC-50 noise at 0/5/10/15 dB and 30% are clean. LoRA r=16 on all attention and MLP projections of the encoder and decoder (232 modules, 13.9M trainable of 823M parameters). FP16 frozen base weights, FP16 autocast, gradient checkpointing. Peak VRAM 4.05 GB, 2 h 45 min. Settings were fixed before looking at any evaluation result.
+
+**Evaluation run:** `lora-mix-mac-20261220T182530Z`. The same test grid, decoding, scoring (`norm-v2`) and device (laptop MPS) as the baseline run `baseline-mac-20261220T115912Z`. All 21,280 rows `ok`; the grid ids are identical between the two runs.
+
+**WER**
+
+| Language | Model | Clean | 15 dB | 10 dB | 5 dB | 0 dB |
+|---|---|---|---|---|---|---|
+| English | baseline | 11.8% | 13.5% | 15.6% | 19.5% | 31.8% |
+| | LoRA | **7.5%** | **8.9%** | **10.1%** | **12.6%** | **21.8%** |
+| | change | -36% | -34% | -35% | -35% | -32% |
+| Hindi | baseline | 33.7% | 35.1% | 36.9% | 40.3% | 49.5% |
+| | LoRA | **28.3%** | **29.6%** | **31.0%** | **34.3%** | **40.1%** |
+| | change | -16% | -16% | -16% | -15% | -19% |
+| Marathi | baseline | 82.2% | 91.0% | 92.3% | 100.8% | 117.8% |
+| | LoRA | **55.3%** | **58.4%** | **60.9%** | **65.2%** | **72.0%** |
+| | change | -33% | -36% | -34% | -35% | -39% |
+
+**CER**
+
+| Language | Model | Clean | 15 dB | 10 dB | 5 dB | 0 dB |
+|---|---|---|---|---|---|---|
+| English | baseline | 6.7% | 7.3% | 8.7% | 11.3% | 21.0% |
+| | LoRA | **3.7%** | **4.6%** | **5.4%** | **7.2%** | **14.2%** |
+| | change | -44% | -37% | -37% | -36% | -32% |
+| Hindi | baseline | 11.2% | 12.3% | 13.3% | 15.6% | 22.3% |
+| | LoRA | **9.5%** | **9.9%** | **10.8%** | **12.6%** | **16.8%** |
+| | change | -15% | -19% | -19% | -19% | -25% |
+| Marathi | baseline | 24.6% | 28.1% | 29.8% | 34.7% | 48.9% |
+| | LoRA | **13.9%** | **16.1%** | **17.0%** | **19.5%** | **25.4%** |
+| | change | -43% | -43% | -43% | -44% | -48% |
+
+**Inserted words** (baseline → LoRA)
+
+| Language | Clean | 15 dB | 10 dB | 5 dB | 0 dB |
+|---|---|---|---|---|---|
+| English | 272 → 182 | 312 → 184 | 366 → 212 | 443 → 260 | 1,130 → 820 |
+| Hindi | 446 → 284 | 518 → 295 | 557 → 311 | 605 → 354 | 960 → 384 |
+| Marathi | 1,508 → 744 | 2,237 → 792 | 2,138 → 806 | 2,822 → 829 | 4,566 → 925 |
+
+**Repetition loops** (a word, or a 2–3-word phrase, repeated four or more times in a row) across all 21,280 rows: **83 → 6**. Marathi at 0 dB goes from 45 to 1, Hindi at 0 dB from 19 to 1. English at 0 dB goes from 1 to 2.
+
+**Observations**
+
+- Every language and SNR tier improves, including clean audio, so there is no clean-audio regression.
+- **English gains are largest on clean audio** (CER −44% clean vs −32% at 0 dB). Most of the English gain is therefore adaptation to the domain (short voice-assistant commands from unseen speakers and sentences) rather than added noise robustness. The relative clean-to-0 dB degradation is similar before and after.
+- **Hindi gains grow with noise** (CER −15% clean → −25% at 0 dB), and invented words at 0 dB fall by 60% (960 → 384). This is the clearest noise-robustness effect.
+- **Marathi improves most** (CER −43% to −48%) and its 0 dB repetition loops almost disappear. Marathi was the weakest language at baseline, so part of this is general language adaptation.
+- **One slice gets worse: English, 0 dB, animal noise** (CER 17.5% → 28.8%, n=314). A single output that loops ("the name of the name of …", 1,725 extra characters) causes more than the whole net change; without it the slice improves (126 rows better, 32 worse, 156 unchanged). Corpus CER is very sensitive to runaway outputs. See [FAILURE_MODES.md](FAILURE_MODES.md).
+
+**Limitations:** one training run with one set of hyperparameters and no tuning on devel. The English improvement mixes domain adaptation with noise robustness and the two are not separated here. Test noise is ESC-50 fold 5 only.
+
+## 4. DPO alignment
 
 *Pending.*

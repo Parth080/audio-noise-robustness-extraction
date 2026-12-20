@@ -14,7 +14,7 @@ This project measures **Whisper large-v3-turbo** on clean and noisy speech, then
 | Hindi, Marathi | Transcription | [Kathbath](https://huggingface.co/datasets/ai4bharat/Kathbath) |
 
 - **Noise:** [ESC-50](https://github.com/karolpiczak/ESC-50) environmental sounds, mixed at clean, 15, 10, 5 and 0 dB SNR.
-- **Hardware target:** a single 16 GB T4 GPU (Kaggle).
+- **Hardware target:** a single 16 GB T4 GPU (Kaggle) for training; evaluation runs on one fixed device so checkpoints are comparable.
 
 ## Done
 
@@ -23,11 +23,12 @@ This project measures **Whisper large-v3-turbo** on clean and noisy speech, then
 - **Tests** cover achieved SNR against target, repeatability, the clean control, clipping, silent or empty input, and noise clips shorter than the speech.
 - **Frozen data manifests** ([`data/manifests/`](data/manifests)). Train/devel/test splits are disjoint by speaker, sentence and exact text. Noise is split by ESC-50 fold. The test grid is 4,256 utterances × 5 SNR tiers, and rebuilding it on a Mac and on Kaggle gives identical manifests.
 - **Baseline** of Whisper large-v3-turbo on the full test grid. From clean to 0 dB SNR, English WER rises 11.8% → 31.8% and Marathi CER 24.6% → 48.9%, much of it invented, repeated text. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
-- **LoRA training code** with exact resume, verified locally: an interrupted-and-resumed run reproduces an uninterrupted run's losses step for step.
+- **LoRA training code** with exact resume, verified locally: an interrupted-and-resumed run reproduces an uninterrupted run's losses step for step. On Kaggle, a run stopped in one session resumes in a new session from a checkpoint synced to the Hugging Face Hub.
+- **LoRA adaptation** (12,000 clips, 70% noisy, one epoch on a T4) improves every language and noise level with no clean-audio regression. Character error rate at 0 dB SNR: English 21.0% → 14.2%, Hindi 22.3% → 16.8%, Marathi 48.9% → 25.4%. Repetition loops across the test grid fall from 83 to 6. English gains are mostly domain adaptation; Hindi gains grow with noise. See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) and [docs/FAILURE_MODES.md](docs/FAILURE_MODES.md).
 
 ## Planned
 
-LoRA fine-tuning on mixed clean and noisy audio (GPU runs) → DPO alignment → chunked long-audio inference with latency and memory limits → SNR-vs-error plots and failure analysis.
+Intent/slot extraction on the transcripts (fine-tuned small text model, plus an oracle-transcript control) → DPO alignment → chunked long-audio inference with latency and memory limits → SNR-vs-error plots and failure analysis.
 
 ## Run the tests
 
