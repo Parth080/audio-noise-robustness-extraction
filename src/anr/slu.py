@@ -18,6 +18,19 @@ import json
 from anr.metrics import SCHEMA_VERSION
 
 PROMPT_VERSION = "slu-prompt-v1"
+# Transcripts are cut to this many characters (at a word boundary). SLURP's longest gold
+# transcript is 181 characters and 99.9% of English ASR outputs are under 105; only runaway
+# repetition loops on noise are longer, and those carry no usable command.
+MAX_TRANSCRIPT_CHARS = 300
+
+
+def clip_transcript(text: str, limit: int = MAX_TRANSCRIPT_CHARS) -> str:
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    return cut[: cut.rfind(" ")] if " " in cut else cut
+
 
 INSTRUCTION = (
     "You extract the user's request from a voice-assistant transcript. "
@@ -31,7 +44,8 @@ INSTRUCTION = (
 
 
 def messages(transcript: str) -> list[dict]:
-    return [{"role": "system", "content": INSTRUCTION}, {"role": "user", "content": f"Transcript: {transcript.strip()}"}]
+    return [{"role": "system", "content": INSTRUCTION},
+            {"role": "user", "content": f"Transcript: {clip_transcript(transcript)}"}]
 
 
 def target(intent: str | None, slots: list[dict]) -> str:
