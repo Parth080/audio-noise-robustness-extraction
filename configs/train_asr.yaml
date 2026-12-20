@@ -1,0 +1,20 @@
+# Full LoRA run: 12,000 train-split clips, one epoch, 70% noisy (train-split ESC-50 noise).
+# Settings were fixed before looking at devel/test results; the smoke test
+# (configs/train_asr_smoke.yaml) only checked memory, speed, masking and resume.
+run_name: lora-mix
+seed: 0
+lora: {r: 16, alpha: 32, dropout: 0.05, target_modules: [q_proj, k_proj, v_proj, out_proj, fc1, fc2]}
+mix: {p_clean: 0.3, snr_choices: [0.0, 5.0, 10.0, 15.0], seed: 0}
+train:
+  sources: {slurp: 6000, kathbath: 6000}   # Kathbath split evenly: 3,000 Hindi + 3,000 Marathi
+  epochs: 1
+  batch_size: 8
+  grad_accum: 2                            # 16 clips per optimizer step -> 750 steps
+  lr: 1.0e-4
+  warmup_steps: 50
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  log_every_steps: 10
+  save_every_steps: 50
+  base_dtype: float16
+  gradient_checkpointing: true

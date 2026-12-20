@@ -1,6 +1,6 @@
 {
-  "config": "configs/train_asr_smoke.yaml",
-  "run_id": "lora-smoke-20261220T134846Z",
+  "config": "configs/train_asr.yaml",
+  "run_id": null,
   "stop_after_steps": null,
   "keep_checkpoints_on_hf": false
 }
