@@ -197,11 +197,15 @@ def main() -> None:
     print(f"trainable {trainable:,} / {total:,} params; {len(lora_modules)} LoRA modules; "
           f"{len(train)} utterances; {total_steps} optimizer steps", flush=True)
 
+    def save_adapter(path: Path) -> None:
+        model.save_pretrained(path)
+        (path / "README.md").unlink(missing_ok=True)  # PEFT writes a placeholder model card; drop it
+
     def save(next_epoch: int, next_batch: int) -> None:
         ck = run_dir / f"ckpt-{step}"
         if ck.exists():
             shutil.rmtree(ck)
-        model.save_pretrained(ck / "adapter")
+        save_adapter(ck / "adapter")
         torch.save({"optimizer": opt.state_dict(), "scheduler": sched.state_dict(), "scaler": scaler.state_dict(),
                     "rng": rng_state(), "step": step, "epoch": next_epoch, "next_batch": next_batch}, ck / "state.pt")
         (ck / "meta.json").write_text(json.dumps({"config_sha": config_sha, "manifest_sha": manifest_sha,
@@ -284,7 +288,7 @@ def main() -> None:
 
     pool.shutdown()
     save(tc["epochs"], 0)
-    model.save_pretrained(run_dir / "adapter")
+    save_adapter(run_dir / "adapter")
     run.update(status="complete", finished_at=datetime.now(UTC).isoformat(), optimizer_steps=step,
                wall_seconds_this_session=round(time.time() - t0, 1), samples_this_session=seen,
                data_wait_seconds=round(data_wait, 1), compute_seconds=round(compute, 1),
