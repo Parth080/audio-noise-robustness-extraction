@@ -36,3 +36,7 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
+
+[tool.ruff.lint.per-file-ignores]
+# Kaggle notebook scripts get kaggle/common.py prepended at push time, so its names look undefined here.
+"kaggle/*/*.py" = ["F821", "E402"]
