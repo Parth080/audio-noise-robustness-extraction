@@ -120,7 +120,9 @@ def main() -> None:
 
     processor = AutoProcessor.from_pretrained(model_id, revision=revision)
     tok, fe = processor.tokenizer, processor.feature_extractor
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(model_id, revision=revision, dtype=torch.float32)
+    # Frozen base weights may be held in fp16 to halve memory; LoRA weights are kept in fp32 by PEFT.
+    base_dtype = getattr(torch, cfg["train"].get("base_dtype", "float32"))
+    model = AutoModelForSpeechSeq2Seq.from_pretrained(model_id, revision=revision, dtype=base_dtype)
     model.config.forced_decoder_ids = None
     model.generation_config.forced_decoder_ids = None
     lc = cfg["lora"]
@@ -130,7 +132,8 @@ def main() -> None:
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total = sum(p.numel() for p in model.parameters())
     if cfg["train"].get("gradient_checkpointing"):
-        model.base_model.model.gradient_checkpointing_enable()
+        # Non-reentrant checkpointing lets gradients reach LoRA weights even though base weights are frozen.
+        model.base_model.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
         model.base_model.model.config.use_cache = False
     model.to(device).train()
 
@@ -174,6 +177,8 @@ def main() -> None:
         "run_id": run_id, "stage": "train_asr_lora", "status": "running", "model": model_id, "model_revision": revision,
         "config": cfg, "config_sha16": config_sha, "manifest_sha16": manifest_sha, "code_commit": args.code_commit,
         "device": device, "precision": "fp16 autocast + GradScaler" if amp_dtype else "fp32",
+        "base_weights_dtype": str(base_dtype), "lora_weights_dtype": str(next(p.dtype for p in model.parameters() if p.requires_grad)),
+        "gradient_checkpointing": bool(cfg["train"].get("gradient_checkpointing")),
         "lora_modules_resolved": len(lora_modules), "lora_module_examples": lora_modules[:6],
         "trainable_params": trainable, "total_params": total, "n_train_utterances": len(train),
         "train_per_source_lang": {f"{s}/{lang}": sum(u["source"] == s and u["lang"] == lang for u in train)
@@ -226,6 +231,7 @@ def main() -> None:
                     "n_supervised": int((ex != IGNORE).sum()), "feature_shape": list(inputs["input_features"].shape),
                 }, ensure_ascii=False, indent=2))
             inputs = {k: v.to(device) for k, v in inputs.items()}
+            inputs["input_features"] = inputs["input_features"].to(base_dtype)
             with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
                 loss = model(**inputs).loss / accum
             scaler.scale(loss).backward()

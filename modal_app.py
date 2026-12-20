@@ -38,7 +38,8 @@ image = (
         "soxr==1.2.0", "soundfile==0.14.0", "jiwer==4.0.0", "pyarrow==26.0.1", "huggingface-hub==2.8.0",
         "pyyaml==6.0.5",
     )
-    .env({"HF_HOME": str(VOL / "hf-cache"), "PYTHONPATH": str(ROOT / "src"), "TOKENIZERS_PARALLELISM": "false"})
+    .env({"HF_HOME": str(VOL / "hf-cache"), "PYTHONPATH": str(ROOT / "src"), "TOKENIZERS_PARALLELISM": "false",
+          "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
     .add_local_dir("src", str(ROOT / "src"))
     .add_local_dir("scripts", str(ROOT / "scripts"))
     .add_local_dir("configs", str(ROOT / "configs"))

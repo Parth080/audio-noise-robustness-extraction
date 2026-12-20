@@ -14,4 +14,5 @@ train:
   max_grad_norm: 1.0
   log_every_steps: 2
   save_every_steps: 8
-  gradient_checkpointing: false
+  base_dtype: float16          # frozen Whisper weights in fp16 (LoRA weights stay fp32)
+  gradient_checkpointing: true  # first T4 attempt ran out of memory at batch 8 without it
