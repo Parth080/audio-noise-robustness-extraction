@@ -72,3 +72,101 @@ def run(cmd: list[str], log_name: str) -> None:
             log.write(line)
         if p.wait():
             raise SystemExit(f"command failed ({p.returncode}): {' '.join(cmd)}")
+
+
+class HubCheckpoints:
+    """Keep a training run resumable across Kaggle sessions via the HF repo.
+
+    - restore(): copy the run's latest checkpoint (and logs) from HF into run_dir
+    - start(): mirror the newest COMPLETE checkpoint to HF every `every_s` seconds
+    - finish(): final sync; on success upload the adapter and run files to
+      adapters/<run_id>/ and delete the temporary checkpoints from HF
+    """
+
+    LOGS = ("train_log.jsonl", "first_batch.json", "first_example.json")
+
+    def __init__(self, run_id: str, run_dir: Path, every_s: int = 600):
+        import threading
+
+        from huggingface_hub import HfApi
+
+        self.api, self.run_id, self.run_dir, self.every_s = HfApi(), run_id, run_dir, every_s
+        self.remote = f"checkpoints/{run_id}/latest"
+        self.uploaded = None
+        self.stop = threading.Event()
+
+    def restore(self) -> None:
+        import json
+        import shutil
+
+        from huggingface_hub import snapshot_download
+
+        if not any(f.startswith(f"checkpoints/{self.run_id}/") for f in self.api.list_repo_files(HF_REPO)):
+            raise SystemExit(f"no checkpoint on HF for {self.run_id}")
+        snapshot_download(HF_REPO, allow_patterns=[f"checkpoints/{self.run_id}/**"], local_dir="/tmp/restore")
+        src = Path("/tmp/restore/checkpoints") / self.run_id / "latest"
+        step = json.loads((src / "ckpt" / "meta.json").read_text())["step"]
+        self.run_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src / "ckpt", self.run_dir / f"ckpt-{step}")
+        for name in self.LOGS:
+            if (src / name).exists():
+                shutil.copy(src / name, self.run_dir / name)
+        print(f"restored ckpt-{step} for {self.run_id} from HF", flush=True)
+
+    def _latest(self):
+        cks = [p for p in self.run_dir.glob("ckpt-*") if (p / "COMPLETE").exists()]
+        return max(cks, key=lambda p: int(p.name.split("-")[1])) if cks else None
+
+    def sync(self) -> None:
+        import shutil
+
+        ck = self._latest()
+        if ck is None or ck.name == self.uploaded:
+            return
+        stage = Path("/tmp/ckpt_upload")
+        shutil.rmtree(stage, ignore_errors=True)
+        shutil.copytree(ck, stage / "ckpt")
+        for name in self.LOGS:
+            if (self.run_dir / name).exists():
+                shutil.copy(self.run_dir / name, stage / name)
+        self.api.upload_folder(repo_id=HF_REPO, folder_path=str(stage), path_in_repo=self.remote, delete_patterns=["*"],
+                               commit_message=f"Checkpoint {self.run_id} {ck.name} (temporary, for resume)")
+        self.uploaded = ck.name
+        print(f"synced {ck.name} to HF", flush=True)
+
+    def start(self) -> None:
+        import threading
+
+        def loop():
+            while not self.stop.wait(self.every_s):
+                try:
+                    self.sync()
+                except Exception as e:  # noqa: BLE001 - a failed sync must not kill training; the next one retries
+                    print("checkpoint sync failed:", type(e).__name__, e, flush=True)
+
+        threading.Thread(target=loop, daemon=True).start()
+
+    def finish(self, code_commit: str, keep_checkpoints: bool = False) -> dict:
+        import json
+        import shutil
+
+        self.stop.set()
+        self.sync()
+        info = json.loads((self.run_dir / "run.json").read_text())
+        info["runner"] = "kaggle"
+        (self.run_dir / "run.json").write_text(json.dumps(info, indent=2))
+        if info.get("status") == "complete":
+            stage = Path("/tmp/adapter_upload")
+            shutil.rmtree(stage, ignore_errors=True)
+            shutil.copytree(self.run_dir / "adapter", stage / "adapter")
+            for name in ("run.json", *self.LOGS):
+                if (self.run_dir / name).exists():
+                    shutil.copy(self.run_dir / name, stage / name)
+            files = sorted(str(p.relative_to(stage)) for p in stage.rglob("*") if p.is_file())
+            print("uploading adapter files:", files)
+            self.api.upload_folder(repo_id=HF_REPO, folder_path=str(stage), path_in_repo=f"adapters/{self.run_id}",
+                                   commit_message=f"Add LoRA adapter {self.run_id} (code {code_commit[:7]}, Kaggle T4)")
+            if not keep_checkpoints:
+                self.api.delete_folder(path_in_repo=f"checkpoints/{self.run_id}", repo_id=HF_REPO,
+                                       commit_message=f"Remove temporary checkpoints for completed run {self.run_id}")
+        return info

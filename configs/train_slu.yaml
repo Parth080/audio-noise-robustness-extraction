@@ -1,0 +1,20 @@
+# Extractor (Job 2): Qwen2.5-1.5B-Instruct + LoRA on SLURP gold transcripts (7,836 unique
+# train sentences) and noise-only abstain examples (1,172 + empty). Fixed before any eval.
+run_name: slu-qwen15
+seed: 0
+model: Qwen/Qwen2.5-1.5B-Instruct
+model_revision: 989aa7980e4cf806f80c7fef2b1adb7bc71aa306
+lora: {r: 16, alpha: 32, dropout: 0.05, target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]}
+train:
+  epochs: 2
+  batch_size: 16
+  grad_accum: 1
+  lr: 2.0e-4
+  warmup_steps: 30
+  weight_decay: 0.0
+  max_grad_norm: 1.0
+  max_len: 512
+  log_every_steps: 20
+  save_every_steps: 100
+  base_dtype: float16
+  gradient_checkpointing: false
