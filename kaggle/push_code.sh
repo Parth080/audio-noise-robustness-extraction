@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 KAGGLE_USER="${KAGGLE_USER:?set KAGGLE_USER to your Kaggle username}"
+dataset="${KAGGLE_CODE_DATASET:-anr-code}"
+[[ "$dataset" =~ ^[a-z0-9-]+$ ]] || { echo "invalid Kaggle code dataset slug" >&2; exit 1; }
 git diff --quiet HEAD -- || { echo "uncommitted changes: commit first" >&2; exit 1; }
 sha=$(git rev-parse HEAD)
 dir=$(mktemp -d)
@@ -14,10 +16,10 @@ if tar tzf "$dir/code.tar.gz" | grep -iE '(^|/)[^/]*\.env$|token|secret'; then
   echo "refusing: bundle contains a secret-like file" >&2; exit 1
 fi
 cat > "$dir/dataset-metadata.json" <<META
-{"title": "anr-code", "id": "$KAGGLE_USER/anr-code", "licenses": [{"name": "other"}]}
+{"title": "$dataset", "id": "$KAGGLE_USER/$dataset", "licenses": [{"name": "other"}]}
 META
 before=$(python3 -c "import time; print(time.time())")
-if kaggle datasets status "$KAGGLE_USER/anr-code" >/dev/null 2>&1; then
+if kaggle datasets status "$KAGGLE_USER/$dataset" >/dev/null 2>&1; then
   kaggle datasets version -p "$dir" -m "code $sha" -q
 else
   kaggle datasets create -p "$dir" -q   # private by default
@@ -25,7 +27,7 @@ fi
 # Wait until Kaggle reports the dataset as updated after this upload (a "ready" status alone
 # can still refer to the previous version).
 for _ in $(seq 1 60); do
-  if python3 - "$KAGGLE_USER/anr-code" "$before" <<'PY'
+  if python3 - "$KAGGLE_USER/$dataset" "$before" <<'PY'
 import sys
 from datetime import timezone
 from kaggle.api.kaggle_api_extended import KaggleApi
@@ -38,4 +40,4 @@ PY
   then echo "pushed code $sha (dataset updated)"; exit 0; fi
   sleep 10
 done
-echo "timed out waiting for Kaggle to update anr-code" >&2; exit 1
+echo "timed out waiting for Kaggle to update $dataset" >&2; exit 1

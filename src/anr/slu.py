@@ -14,6 +14,7 @@ empty transcript.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 from anr.metrics import SCHEMA_VERSION, normalize_text
 
@@ -51,6 +52,39 @@ INSTRUCTION = (
 def messages(transcript: str) -> list[dict]:
     return [{"role": "system", "content": INSTRUCTION},
             {"role": "user", "content": f"Transcript: {clip_transcript(transcript)}"}]
+
+
+class IntentExtractor:
+    def __init__(self, model_id: str, revision: str, adapter: str, device: str, dtype):
+        from peft import PeftModel
+        from transformers import AutoModelForCausalLM, AutoTokenizer
+
+        self.tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision, padding_side="left")
+        base = AutoModelForCausalLM.from_pretrained(model_id, revision=revision, dtype=dtype)
+        self.model = PeftModel.from_pretrained(base, adapter).merge_and_unload().to(device).eval()
+        self.device = device
+
+    def generate(self, transcripts: list[str], batch_size: int = 32,
+                 progress: Callable[[int, int], None] | None = None) -> list[str]:
+        import torch
+
+        # Run each distinct prompt once, with similar lengths in the same batch.
+        normalized = [clip_transcript(t) for t in transcripts]
+        unique = sorted(set(normalized), key=lambda s: (len(s), s))
+        answers = {}
+        tok = self.tokenizer
+        with torch.inference_mode():
+            for i in range(0, len(unique), batch_size):
+                batch = unique[i : i + batch_size]
+                prompts = [tok.apply_chat_template(messages(t), add_generation_prompt=True, tokenize=False)
+                           for t in batch]
+                enc = tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(self.device)
+                ids = self.model.generate(**enc, max_new_tokens=128, do_sample=False, pad_token_id=tok.pad_token_id)
+                completions = ids[:, enc["input_ids"].shape[1] :]
+                answers.update(zip(batch, tok.batch_decode(completions, skip_special_tokens=True), strict=True))
+                if progress is not None:
+                    progress(min(i + batch_size, len(unique)), len(unique))
+        return [answers[t] for t in normalized]
 
 
 def target(intent: str | None, slots: list[dict]) -> str:

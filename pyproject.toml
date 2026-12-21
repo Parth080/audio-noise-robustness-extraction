@@ -21,6 +21,9 @@ model = [
     "pyarrow>=18",
 ]
 
+[project.scripts]
+anr-transcribe = "anr.inference:main"
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8"]
 

@@ -6,6 +6,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 name="$1"; gpu="${2:-}"
 KAGGLE_USER="${KAGGLE_USER:?set KAGGLE_USER to your Kaggle username}"
+dataset="${KAGGLE_CODE_DATASET:-anr-code}"
+[[ "$dataset" =~ ^[a-z0-9-]+$ ]] || { echo "invalid Kaggle code dataset slug" >&2; exit 1; }
 slug="anr-${name//_/-}"
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
@@ -22,7 +24,7 @@ cat > "$dir/kernel-metadata.json" <<META
   "is_private": true,
   "enable_gpu": $([ "$gpu" = "gpu" ] && echo true || echo false),
   "enable_internet": true,
-  "dataset_sources": ["$KAGGLE_USER/hf-token", "$KAGGLE_USER/anr-code"],
+  "dataset_sources": ["$KAGGLE_USER/hf-token", "$KAGGLE_USER/$dataset"],
   "competition_sources": [],
   "kernel_sources": []
 }
