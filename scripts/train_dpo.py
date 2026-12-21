@@ -74,6 +74,14 @@ def main() -> None:
     tc, seed = cfg["train"], cfg["seed"]
     pairs_path = Path(args.pairs)
     pairs = read_jsonl(pairs_path)
+    noise_limit = cfg["dpo"].get("max_noise_pairs")
+    if noise_limit is not None:
+        noise = sorted(
+            (p for p in pairs if p["type"] == "noise_silence"),
+            key=lambda p: (derive_seed(seed, "dpo-noise-pair", p["pair_id"]), p["pair_id"]),
+        )
+        keep = {p["pair_id"] for p in noise[:noise_limit]}
+        pairs = [p for p in pairs if p["type"] != "noise_silence" or p["pair_id"] in keep]
     if tc.get("limit"):
         pairs = pairs[: tc["limit"]]
     meta = {"config_sha": sha16(cfg_bytes), "pairs_sha": sha16(pairs_path.read_bytes()),
@@ -153,14 +161,16 @@ def main() -> None:
     ref_path = run_dir / "reference_logps.json"
     if ref_path.exists():
         ref = json.loads(ref_path.read_text())
-    else:
+    if not ref_path.exists() or set(ref) != set(labels):
         ref, t_ref = {}, time.time()
         with torch.no_grad():
             for b in batches:
                 r = forward(b)
                 for i, p in enumerate(b):
                     ref[p["pair_id"]] = [float(r["chosen"][i]), float(r["rejected"][i])]
-        ref_path.write_text(json.dumps(ref))
+        tmp = ref_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(ref))
+        tmp.replace(ref_path)
         print(f"reference log-probs for {len(ref)} pairs in {time.time() - t_ref:.0f}s", flush=True)
 
     total_steps = (len(batches) * tc["epochs"]) // accum
@@ -193,6 +203,7 @@ def main() -> None:
     print(f"trainable {trainable:,}; {len(pairs)} pairs; {total_steps} steps", flush=True)
 
     beta, sft_w = cfg["dpo"]["beta"], cfg["dpo"]["sft_weight"]
+    keep = tc.get("keep_local_checkpoints", 2)
     log = (run_dir / "train_log.jsonl").open("a")
     t0, micro, acc = time.time(), 0, {"loss": 0.0, "dpo": 0.0, "acc": 0.0, "margin": 0.0, "n": 0}
     for epoch in range(start_epoch, tc["epochs"]):
@@ -236,17 +247,18 @@ def main() -> None:
             if step % tc["save_every_steps"] == 0:
                 save_checkpoint(run_dir, step, model, {"optimizer": opt.state_dict(), "scheduler": sched.state_dict(),
                                                        "scaler": scaler.state_dict(), "epoch": epoch,
-                                                       "next_batch": b_pos + 1}, meta)
+                                                       "next_batch": b_pos + 1}, meta, keep=keep)
             if args.stop_after_steps and step >= args.stop_after_steps:
                 save_checkpoint(run_dir, step, model, {"optimizer": opt.state_dict(), "scheduler": sched.state_dict(),
                                                        "scaler": scaler.state_dict(), "epoch": epoch,
-                                                       "next_batch": b_pos + 1}, meta)
+                                                       "next_batch": b_pos + 1}, meta, keep=keep)
                 print(f"stopping after step {step} (interruption test)", flush=True)
                 return
         start_batch = 0
 
     save_checkpoint(run_dir, step, model, {"optimizer": opt.state_dict(), "scheduler": sched.state_dict(),
-                                           "scaler": scaler.state_dict(), "epoch": tc["epochs"], "next_batch": 0}, meta)
+                                           "scaler": scaler.state_dict(), "epoch": tc["epochs"], "next_batch": 0},
+                    meta, keep=keep)
     model.save_pretrained(run_dir / "adapter")
     (run_dir / "adapter" / "README.md").unlink(missing_ok=True)
     run.update(status="complete", finished_at=datetime.now(UTC).isoformat(), optimizer_steps=step,

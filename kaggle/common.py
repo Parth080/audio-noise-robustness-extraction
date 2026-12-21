@@ -97,9 +97,9 @@ class HubCheckpoints:
       adapters/<run_id>/ and delete the temporary checkpoints from HF
     """
 
-    LOGS = ("train_log.jsonl", "first_batch.json", "first_example.json", "reference_logps.json")
+    LOGS = ("train_log.jsonl", "first_batch.json", "first_example.json", "reference_logps.json", "validation.json")
 
-    def __init__(self, run_id: str, run_dir: Path, every_s: int = 600):
+    def __init__(self, run_id: str, run_dir: Path, every_s: int = 600, keep_candidate_adapters: bool = False):
         import threading
 
         from huggingface_hub import HfApi
@@ -108,6 +108,8 @@ class HubCheckpoints:
         self.remote = f"checkpoints/{run_id}/latest"
         self.uploaded = None
         self.stop = threading.Event()
+        self.keep_candidate_adapters = keep_candidate_adapters
+        self.thread = None
 
     def restore(self) -> None:
         import json
@@ -125,6 +127,8 @@ class HubCheckpoints:
         for name in self.LOGS:
             if (src / name).exists():
                 shutil.copy(src / name, self.run_dir / name)
+        if (src / "candidates").is_dir():
+            shutil.copytree(src / "candidates", self.run_dir / "candidates", dirs_exist_ok=True)
         print(f"restored ckpt-{step} for {self.run_id} from HF", flush=True)
 
     def _latest(self):
@@ -140,6 +144,13 @@ class HubCheckpoints:
         stage = Path("/tmp/ckpt_upload")
         shutil.rmtree(stage, ignore_errors=True)
         shutil.copytree(ck, stage / "ckpt")
+        if self.keep_candidate_adapters:
+            saved = stage / "candidates"
+            if (self.run_dir / "candidates").is_dir():
+                shutil.copytree(self.run_dir / "candidates", saved)
+            for candidate in self.run_dir.glob("ckpt-*"):
+                if (candidate / "COMPLETE").is_file() and int(candidate.name[5:]) <= int(ck.name[5:]):
+                    shutil.copytree(candidate / "adapter", saved / candidate.name, dirs_exist_ok=True)
         for name in self.LOGS:
             if (self.run_dir / name).exists():
                 shutil.copy(self.run_dir / name, stage / name)
@@ -158,14 +169,20 @@ class HubCheckpoints:
                 except Exception as e:  # noqa: BLE001 - a failed sync must not kill training; the next one retries
                     print("checkpoint sync failed:", type(e).__name__, e, flush=True)
 
-        threading.Thread(target=loop, daemon=True).start()
+        self.thread = threading.Thread(target=loop, daemon=True)
+        self.thread.start()
+
+    def stop_sync(self) -> None:
+        self.stop.set()
+        if self.thread is not None:
+            self.thread.join()
+        self.sync()
 
     def finish(self, code_commit: str, keep_checkpoints: bool = False) -> dict:
         import json
         import shutil
 
-        self.stop.set()
-        self.sync()
+        self.stop_sync()
         info = json.loads((self.run_dir / "run.json").read_text())
         info["runner"] = "kaggle"
         (self.run_dir / "run.json").write_text(json.dumps(info, indent=2))

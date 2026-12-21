@@ -1,8 +1,9 @@
 {
-  "config": "configs/train_dpo.yaml",
+  "config": "configs/train_dpo_v2.yaml",
   "sft_adapter": "adapters/lora-mix-20261220T153615Z/adapter",
   "pairs": "data/dpo/pairs.jsonl",
   "run_id": null,
   "stop_after_steps": null,
-  "keep_checkpoints_on_hf": false
+  "keep_checkpoints_on_hf": false,
+  "validation": {"limit_utts_per_language": 40, "minimum_noise_no_words": 0.90}
 }

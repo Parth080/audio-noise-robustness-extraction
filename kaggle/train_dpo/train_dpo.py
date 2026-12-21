@@ -22,7 +22,9 @@ data = Path(snapshot_download(HF_REPO, allow_patterns=["data/manifests/*", "data
                               local_dir="/tmp/hfdata"))
 run_id = cfg["run_id"] or datetime.now(UTC).strftime(f"{train_cfg['run_name']}-%Y%m%dT%H%M%SZ")
 runs = WORK / "runs"
-hub = HubCheckpoints(run_id, runs / run_id)
+run_dir = runs / run_id
+validation = cfg.get("validation")
+hub = HubCheckpoints(run_id, run_dir, keep_candidate_adapters=bool(validation))
 if cfg["run_id"]:
     hub.restore()
 hub.start()
@@ -34,6 +36,17 @@ if cfg.get("stop_after_steps"):
 t0 = time.time()
 try:
     run(cmd, f"{run_id}.log")
-finally:
-    info = hub.finish(sha, cfg.get("keep_checkpoints_on_hf", False))
+    if validation and not cfg.get("stop_after_steps"):
+        run([sys.executable, "scripts/select_dpo_checkpoint.py", "--run-dir", str(run_dir),
+             "--data-root", str(data), "--sft-adapter", str(data / cfg["sft_adapter"]),
+             "--limit-utts", str(validation["limit_utts_per_language"]),
+             "--minimum-noise-no-words", str(validation["minimum_noise_no_words"])], f"{run_id}-validation.log")
+        result = json.loads((run_dir / "validation.json").read_text())
+        metadata = json.loads((run_dir / "run.json").read_text())
+        metadata["selected_checkpoint"] = result["selected"]["checkpoint"]
+        (run_dir / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
+except BaseException:
+    hub.stop_sync()
+    raise
+info = hub.finish(sha, cfg.get("keep_checkpoints_on_hf", False))
 print(json.dumps({"run_id": run_id, "status": info.get("status"), "seconds": round(time.time() - t0)}))
