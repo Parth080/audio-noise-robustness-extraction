@@ -32,7 +32,15 @@ import yaml
 from anr.asr_config import MODEL, MODEL_REVISION
 from anr.data.pack import PackedStore
 from anr.mixing import derive_seed
-from anr.train_data import IGNORE, MixPolicy, collate, encode_labels, length_buckets, make_example
+from anr.train_data import (
+    IGNORE,
+    MixPolicy,
+    collate,
+    encode_labels,
+    length_buckets,
+    make_example,
+    select_train,
+)
 
 
 def sha16(b: bytes) -> str:
@@ -41,18 +49,6 @@ def sha16(b: bytes) -> str:
 
 def read_jsonl(p: Path) -> list[dict]:
     return [json.loads(line) for line in p.open(encoding="utf-8")]
-
-
-def select_train(utts: list[dict], caps: dict, seed: int) -> list[dict]:
-    """Seeded subset of train-split utterances: `caps[source]` per source, split evenly over languages."""
-    out = []
-    for source, cap in caps.items():
-        pool = [u for u in utts if u["split"] == "train" and u["source"] == source]
-        langs = sorted({u["lang"] for u in pool})
-        for lang in langs:
-            rows = sorted((u for u in pool if u["lang"] == lang), key=lambda u: derive_seed(seed, "train-select", u["utt_id"]))
-            out += rows[: cap // len(langs)]
-    return sorted(out, key=lambda u: u["utt_id"])
 
 
 def rng_state() -> dict:

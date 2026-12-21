@@ -1,0 +1,19 @@
+# DPO on the Whisper LoRA adapter lora-mix-20261220T153615Z (policy and frozen reference both
+# start from it). Pairs: data/dpo/pairs.jsonl (scripts/build_dpo_pairs.py), train split only.
+# Fixed before any DPO evaluation.
+run_name: dpo-whisper
+seed: 0
+dpo:
+  beta: 0.1          # strength of the preference term
+  sft_weight: 0.2    # mean token NLL of the chosen transcript, keeps chosen outputs likely
+train:
+  epochs: 2
+  batch_size: 4      # pairs per micro-batch (8 decoder sequences, 4 encoder passes)
+  grad_accum: 2      # 8 pairs per optimizer step -> 658 steps
+  lr: 2.0e-5
+  warmup_steps: 30
+  max_grad_norm: 1.0
+  log_every_steps: 10
+  save_every_steps: 50
+  base_dtype: float16
+  gradient_checkpointing: true

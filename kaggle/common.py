@@ -84,7 +84,7 @@ class HubCheckpoints:
       adapters/<run_id>/ and delete the temporary checkpoints from HF
     """
 
-    LOGS = ("train_log.jsonl", "first_batch.json", "first_example.json")
+    LOGS = ("train_log.jsonl", "first_batch.json", "first_example.json", "reference_logps.json")
 
     def __init__(self, run_id: str, run_dir: Path, every_s: int = 600):
         import threading

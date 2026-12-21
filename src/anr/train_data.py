@@ -82,3 +82,15 @@ def length_buckets(items: list[dict], batch_size: int, rng: np.random.Generator)
     batches = [items[i : i + batch_size] for i in range(0, len(items), batch_size)]
     order = rng.permutation(len(batches))
     return [batches[i] for i in order]
+
+
+def select_train(utts: list[dict], caps: dict, seed: int) -> list[dict]:
+    """Seeded subset of train-split utterances: `caps[source]` per source, split evenly over languages."""
+    out = []
+    for source, cap in caps.items():
+        pool = [u for u in utts if u["split"] == "train" and u["source"] == source]
+        langs = sorted({u["lang"] for u in pool})
+        for lang in langs:
+            rows = sorted((u for u in pool if u["lang"] == lang), key=lambda u: derive_seed(seed, "train-select", u["utt_id"]))
+            out += rows[: cap // len(langs)]
+    return sorted(out, key=lambda u: u["utt_id"])

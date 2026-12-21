@@ -1,0 +1,19 @@
+{
+  "version": "dpo-pairs-v1",
+  "n_pairs": 2629,
+  "by_type": {
+    "noise_silence": 1172,
+    "speech_not_silent": 1000,
+    "speech_fix": 457
+  },
+  "by_type_lang": {
+    "noise_silence/en": 1172,
+    "speech_fix/en": 151,
+    "speech_fix/hi": 103,
+    "speech_fix/mr": 203,
+    "speech_not_silent/en": 495,
+    "speech_not_silent/hi": 271,
+    "speech_not_silent/mr": 234
+  },
+  "sha256": "3eac3dc4def2db886814d6738f5b424cc5935ed0ecbf29b2752de34c0ceb1d7f"
+}

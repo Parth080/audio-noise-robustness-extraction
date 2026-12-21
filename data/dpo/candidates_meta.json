@@ -1,0 +1,26 @@
+{
+  "adapter": "artifacts/hf/adapters/lora-mix-20261220T153615Z/adapter",
+  "model_revision": "41f01f3fe87f28c78e2fbf8b568835947dd65ed9",
+  "merged_adapter": true,
+  "dpo_seed": 1,
+  "conditions": [
+    [
+      "clean",
+      null,
+      0.2
+    ],
+    [
+      "5",
+      5.0,
+      0.4
+    ],
+    [
+      "0",
+      0.0,
+      0.4
+    ]
+  ],
+  "n_speech": 3000,
+  "n_noise": 1172,
+  "excluded_sft_utterances": 12000
+}

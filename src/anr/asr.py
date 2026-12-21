@@ -39,7 +39,8 @@ def pick_device_and_dtype() -> tuple[str, torch.dtype, dict]:
 
 
 class WhisperASR:
-    def __init__(self, model_id: str, revision: str, device: str, dtype: torch.dtype, adapter: str | None = None):
+    def __init__(self, model_id: str, revision: str, device: str, dtype: torch.dtype, adapter: str | None = None,
+                 merge_adapter: bool = False):
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
         self.processor = AutoProcessor.from_pretrained(model_id, revision=revision)
@@ -48,6 +49,8 @@ class WhisperASR:
             from peft import PeftModel
 
             model = PeftModel.from_pretrained(model, adapter)
+            if merge_adapter:  # faster generation; numerics differ slightly from the unmerged adapter
+                model = model.merge_and_unload()
         self.model = model.to(device).eval()
         self.device, self.dtype = device, dtype
 
