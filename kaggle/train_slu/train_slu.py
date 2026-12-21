@@ -1,5 +1,5 @@
-# Kaggle extractor training (GPU): build the SLU datasets from the committed manifests and
-# noise-only transcripts, then run scripts/train_slu.py with kaggle/train_slu/config.json.
+# Kaggle extractor training (GPU): fetch manifests and noise-only transcripts from
+# the HF repo, build the SLU datasets, then run scripts/train_slu.py with kaggle/train_slu/config.json.
 # Checkpoints are mirrored to HF for cross-session resume; the adapter goes to HF adapters/.
 # `kaggle/common.py` is prepended to this file by kaggle/push_kernel.sh.
 
@@ -15,6 +15,7 @@ cfg = json.loads((CODE_DIR / "kaggle" / "train_slu" / "config.json").read_text()
 train_cfg = yaml.safe_load((CODE_DIR / cfg["config"]).read_text())
 print("config:", cfg)
 
+fetch_data(["data/manifests/*", "data/slu/*"])
 run([sys.executable, "scripts/build_slu_data.py", "--noise-dir", "data/slu", "--out", "/tmp/slu_data"], "build_slu.log")
 run_id = cfg["run_id"] or datetime.now(UTC).strftime(f"{train_cfg['run_name']}-%Y%m%dT%H%M%SZ")
 runs = WORK / "runs"

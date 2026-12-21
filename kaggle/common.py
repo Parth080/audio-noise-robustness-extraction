@@ -62,6 +62,19 @@ def setup_code(extra_pip: list[str]) -> str:
     return sha
 
 
+def fetch_data(patterns: list[str]) -> None:
+    """Download data files (manifests, transcripts, pairs) from the HF repo into CODE_DIR/data.
+
+    Data is not in the code bundle: GitHub holds code only, HF holds data, results and models.
+    """
+    from huggingface_hub import snapshot_download
+
+    snapshot_download(HF_REPO, allow_patterns=patterns, local_dir=CODE_DIR)
+    for pat in patterns:
+        if not list(CODE_DIR.glob(pat)):
+            raise SystemExit(f"no files on HF for {pat}")
+
+
 def run(cmd: list[str], log_name: str) -> None:
     """Run a project command from the code dir, teeing output to /kaggle/working/logs."""
     (WORK / "logs").mkdir(parents=True, exist_ok=True)

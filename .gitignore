@@ -3,8 +3,8 @@
 
 # Large or generated files
 artifacts/
-data/raw/
-data/cache/
+# Data, results and models live on Hugging Face (scripts/fetch_data.py); GitHub holds code only
+/data/
 *.ckpt
 *.safetensors
 *.bin
