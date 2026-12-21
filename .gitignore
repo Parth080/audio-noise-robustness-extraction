@@ -25,6 +25,21 @@ __pycache__/
 .idea/
 .claude/
 
+# AI assistant sessions and exported chats (Claude Code, Codex)
+.codex/
+.agents/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+*.claude-session*
+claude-session*
+codex-session*
+sessions/
+chat-exports/
+*-conversation*.txt
+*-conversation*.md
+2[0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]-*.txt
+
 # Secrets: any env file, anywhere
 *.env
 .env.*
