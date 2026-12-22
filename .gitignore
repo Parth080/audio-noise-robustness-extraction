@@ -3,11 +3,16 @@
 
 # Large or generated files
 artifacts/
-# Data, results and models live on Hugging Face (scripts/fetch_data.py); GitHub holds code only
+# Experiment files stay on Hugging Face; aggregate results are in the project README.
 /data/
 *.ckpt
 *.safetensors
 *.bin
+*.pt
+*.pth
+*.onnx
+*.gguf
+*.parquet
 *.wav
 *.flac
 *.mp3
@@ -16,6 +21,8 @@ artifacts/
 __pycache__/
 *.pyc
 .venv/
+.pytest_cache/
+.ruff_cache/
 .env
 .ipynb_checkpoints/
 
@@ -39,8 +46,8 @@ chat-exports/
 *-conversation*.txt
 *-conversation*.md
 2[0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]-*.txt
-/2026-12-21-185021-go-through-the-two-files-in-the-project-and-under.txt
 
 # Secrets: any env file, anywhere
 *.env
 .env.*
+kaggle.json

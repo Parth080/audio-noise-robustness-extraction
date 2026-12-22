@@ -1,7 +1,7 @@
 [project]
 name = "audio-noise-robustness"
 version = "0.1.0"
-description = "Noise-robust speech recognition and intent/slot extraction with Whisper + LoRA"
+description = "Noise-robust Whisper transcription and English command extraction with LoRA and DPO"
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.0",
