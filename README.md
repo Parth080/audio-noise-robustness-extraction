@@ -29,7 +29,6 @@ Character error rate (CER), intent accuracy, and slot F1 in the table are measur
 | Training, data preparation, and evaluation entry points | `scripts/` |
 | Training and validation settings | `configs/` |
 | Notebook runners | `kaggle/` |
-| Local microphone and comparison interface | `dashboard/` |
 | Automated checks | `tests/` |
 
 ## Try it locally
@@ -42,18 +41,12 @@ uv run anr-transcribe recording.wav --lang en
 uv run pytest
 ```
 
-The CLI processes longer audio in overlapping windows and reports chunk timing and memory use. To compare the trained checkpoints side by side, authenticate to the private Hugging Face artifact repository and launch the dashboard.
-
-```sh
-uv run hf auth login
-uv run python scripts/demo_dashboard.py --fetch --port 0
-```
-
-Open the local address printed in the terminal. Record or upload a clip of up to 30 seconds and select the spoken language. The dashboard shows transcriptions for the four benchmark conditions and the early LoRA smoke checkpoint. Audio is processed on your machine.
+The CLI processes longer audio in overlapping windows and reports chunk timing and memory use.
 
 ## Reproduce the experiments
 
 ```sh
+uv run hf auth login
 uv run python scripts/fetch_data.py --audio
 uv run python scripts/train_asr.py --help
 uv run python scripts/train_dpo.py --help
@@ -61,4 +54,4 @@ uv run python scripts/eval_asr.py --help
 uv run python scripts/eval_slu.py --help
 ```
 
-The [private Hugging Face artifact repository](https://huggingface.co/Parth0124/audio-noise-robustness-extraction) contains the experiment inputs, adapters, per-run measurements, and detailed reports. Run `uv run python scripts/build_dashboard_examples.py` with the packed audio and run metadata available to enable the optional listening clips. Generated artifacts are stored locally under `artifacts/`.
+The [private Hugging Face artifact repository](https://huggingface.co/Parth0124/audio-noise-robustness-extraction) contains the experiment inputs, adapters, per-run measurements, and detailed reports. Generated artifacts are stored locally under `artifacts/`.
