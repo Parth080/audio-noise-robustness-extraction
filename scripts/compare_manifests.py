@@ -15,8 +15,12 @@ import sys
 from pathlib import Path
 
 TOLERANCE = {"achieved_snr_db": 1e-3, "gain": 1e-5, "active_fraction": 1e-3}
-KEYS = {"utterances.jsonl": "utt_id", "noise.jsonl": "noise_id", "grid_devel.jsonl": "grid_id",
-        "grid_test.jsonl": "grid_id"}
+KEYS = {
+    "utterances.jsonl": "utt_id",
+    "noise.jsonl": "noise_id",
+    "grid_devel.jsonl": "grid_id",
+    "grid_test.jsonl": "grid_id",
+}
 
 
 def load(path: Path, key: str) -> dict[str, dict]:
@@ -28,8 +32,10 @@ def compare(a_dir: Path, b_dir: Path) -> list[str]:
     for name, key in KEYS.items():
         a, b = load(a_dir / name, key), load(b_dir / name, key)
         if a.keys() != b.keys():
-            problems.append(f"{name}: id sets differ ({len(a.keys() - b.keys())} only in A, "
-                            f"{len(b.keys() - a.keys())} only in B)")
+            problems.append(
+                f"{name}: id sets differ ({len(a.keys() - b.keys())} only in A, "
+                f"{len(b.keys() - a.keys())} only in B)"
+            )
             continue
         worst = {}
         for k, ra in a.items():

@@ -138,6 +138,15 @@ def mix_at_snr(
     mix = (s_out + n_out).astype(np.float32)
 
     achieved = 20 * np.log10(rms(s_out, mask) / rms(n_out))
-    info = MixInfo(float(snr_db), float(achieved), int(offset), repeated, float(scale), float(gain),
-                   s_rms, n_rms, len(speech))
+    info = MixInfo(
+        float(snr_db),
+        float(achieved),
+        int(offset),
+        repeated,
+        float(scale),
+        float(gain),
+        s_rms,
+        n_rms,
+        len(speech),
+    )
     return mix, info

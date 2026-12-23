@@ -14,7 +14,9 @@ from anr.metrics import (
 
 
 def out(intent=None, slots=(), abstain=False) -> str:
-    return json.dumps({"intent": intent, "slots": [{"type": t, "value": v} for t, v in slots], "abstain": abstain})
+    return json.dumps(
+        {"intent": intent, "slots": [{"type": t, "value": v} for t, v in slots], "abstain": abstain}
+    )
 
 
 def ref(intent, slots=()):
@@ -54,8 +56,10 @@ def test_word_edits_known_counts():
 
 def test_wer_is_corpus_level_not_mean_of_utterances():
     # utt1: 1 error / 1 word ; utt2: 0 errors / 9 words -> corpus 1/10, not mean(1.0, 0.0)=0.5
-    e = word_edits(["hello", "one two three four five six seven eight nine"],
-                   ["yellow", "one two three four five six seven eight nine"])
+    e = word_edits(
+        ["hello", "one two three four five six seven eight nine"],
+        ["yellow", "one two three four five six seven eight nine"],
+    )
     assert e.rate == pytest.approx(0.1)
 
 
@@ -77,15 +81,18 @@ def test_parse_valid_and_code_fence():
     assert err is None and p == Extraction("alarm_set", (("time", "seven am"),), False)
 
 
-@pytest.mark.parametrize("raw,error", [
-    ("no braces here", "no_json_object"),
-    ("{not json}", "invalid_json"),
-    ('{"intent": "x", "slots": "time"}', "slots_not_list"),
-    ('{"intent": "x", "slots": [{"type": "time"}]}', "bad_slot"),
-    ('{"intent": "", "slots": []}', "missing_intent"),
-    ('{"intent": "x", "abstain": "yes"}', "abstain_not_bool"),
-    ('{"intent": "x", "slots": [], "abstain": true}', "abstain_with_content"),
-])
+@pytest.mark.parametrize(
+    "raw,error",
+    [
+        ("no braces here", "no_json_object"),
+        ("{not json}", "invalid_json"),
+        ('{"intent": "x", "slots": "time"}', "slots_not_list"),
+        ('{"intent": "x", "slots": [{"type": "time"}]}', "bad_slot"),
+        ('{"intent": "", "slots": []}', "missing_intent"),
+        ('{"intent": "x", "abstain": "yes"}', "abstain_not_bool"),
+        ('{"intent": "x", "slots": [], "abstain": true}', "abstain_with_content"),
+    ],
+)
 def test_parse_errors(raw, error):
     assert parse_extraction(raw) == (None, error)
 

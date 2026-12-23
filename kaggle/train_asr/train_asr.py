@@ -17,15 +17,29 @@ print("config:", cfg)
 
 from huggingface_hub import snapshot_download
 
-data = Path(snapshot_download(HF_REPO, allow_patterns=["data/manifests/*", "data/audio/**"], local_dir="/tmp/hfdata"))
+data = Path(
+    snapshot_download(HF_REPO, allow_patterns=["data/manifests/*", "data/audio/**"], local_dir="/tmp/hfdata")
+)
 run_id = cfg["run_id"] or datetime.now(UTC).strftime(f"{train_cfg['run_name']}-%Y%m%dT%H%M%SZ")
 runs = WORK / "runs"
 hub = HubCheckpoints(run_id, runs / run_id)
 if cfg["run_id"]:
     hub.restore()
 hub.start()
-cmd = [sys.executable, "scripts/train_asr.py", "--config", cfg["config"], "--data-root", str(data),
-       "--out", str(runs), "--run-id", run_id, "--code-commit", sha]
+cmd = [
+    sys.executable,
+    "scripts/train_asr.py",
+    "--config",
+    cfg["config"],
+    "--data-root",
+    str(data),
+    "--out",
+    str(runs),
+    "--run-id",
+    run_id,
+    "--code-commit",
+    sha,
+]
 if cfg.get("stop_after_steps"):
     cmd += ["--stop-after-steps", str(cfg["stop_after_steps"])]
 t0 = time.time()

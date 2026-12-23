@@ -31,7 +31,9 @@ def read_jsonl(p: Path) -> list[dict]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--utterances", default="data/manifests/utterances.jsonl")
-    ap.add_argument("--noise-dir", required=True, help="dir with noise_<split>.jsonl from transcribe_noise.py")
+    ap.add_argument(
+        "--noise-dir", required=True, help="dir with noise_<split>.jsonl from transcribe_noise.py"
+    )
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     out = Path(args.out)
@@ -45,19 +47,29 @@ def main() -> None:
             if u["sentence_id"] in seen:  # several recordings share one sentence; keep one text example
                 continue
             seen.add(u["sentence_id"])
-            rows.append({**example(u["text"], u["intent"], u["slots"], u["sentence_id"]),
-                         "kind": "command", "intent": u["intent"]})
+            rows.append(
+                {
+                    **example(u["text"], u["intent"], u["slots"], u["sentence_id"]),
+                    "kind": "command",
+                    "intent": u["intent"],
+                }
+            )
         noise = read_jsonl(Path(args.noise_dir) / f"noise_{split}.jsonl")
-        rows += [{**example(n["hyp"], None, [], f"noise-{n['noise_id']}"), "kind": "noise_only", "intent": None}
-                 for n in noise]
+        rows += [
+            {**example(n["hyp"], None, [], f"noise-{n['noise_id']}"), "kind": "noise_only", "intent": None}
+            for n in noise
+        ]
         if split == "train":
             rows.append({**example("", None, [], "empty"), "kind": "empty", "intent": None})
         path = out / f"{split}.jsonl"
         path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
         kinds = collections.Counter(r["kind"] for r in rows)
-        summary["splits"][split] = {"rows": len(rows), "kinds": dict(kinds),
-                                    "intents": len({r["intent"] for r in rows if r["intent"]}),
-                                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+        summary["splits"][split] = {
+            "rows": len(rows),
+            "kinds": dict(kinds),
+            "intents": len({r["intent"] for r in rows if r["intent"]}),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }
     (out / "summary.json").write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=1))
 

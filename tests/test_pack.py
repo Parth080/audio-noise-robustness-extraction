@@ -28,20 +28,41 @@ def raw(tmp_path):
     for i in range(3):  # FLAC files kept byte-for-byte
         p = root / "slurp" / f"a{i}.flac"
         sf.write(p, (0.1 * rng.standard_normal(SR)).astype(np.float32), SR, subtype="PCM_16")
-        items.append({"id": f"s{i}", "source": "slurp", "split": "test", "audio_relpath": f"slurp/a{i}.flac",
-                      "source_digest": _sha16(p.read_bytes())})
+        items.append(
+            {
+                "id": f"s{i}",
+                "source": "slurp",
+                "split": "test",
+                "audio_relpath": f"slurp/a{i}.flac",
+                "source_digest": _sha16(p.read_bytes()),
+            }
+        )
     w = root / "esc50" / "n.wav"  # WAV at 44.1 kHz, re-encoded losslessly
     sf.write(w, (0.1 * rng.standard_normal(44_100)).astype(np.float32), 44_100, subtype="PCM_16")
-    items.append({"id": "n0", "source": "esc50", "split": "test", "audio_relpath": "esc50/n.wav",
-                  "source_digest": _sha16(w.read_bytes())})
+    items.append(
+        {
+            "id": "n0",
+            "source": "esc50",
+            "split": "test",
+            "audio_relpath": "esc50/n.wav",
+            "source_digest": _sha16(w.read_bytes()),
+        }
+    )
     blobs = []  # parquet-embedded FLAC (Kathbath layout)
     for i in range(2):
         f = root / "tmp.flac"
         sf.write(f, (0.1 * rng.standard_normal(SR)).astype(np.float32), SR, subtype="PCM_16")
         b = f.read_bytes()
         blobs.append({"fname": f"k{i}.flac", "audio_filepath": {"bytes": b, "path": f"k{i}.flac"}})
-        items.append({"id": f"k{i}", "source": "kathbath", "split": "train",
-                      "audio_relpath": f"kathbath/shard.parquet#k{i}.flac", "source_digest": _sha16(b)})
+        items.append(
+            {
+                "id": f"k{i}",
+                "source": "kathbath",
+                "split": "train",
+                "audio_relpath": f"kathbath/shard.parquet#k{i}.flac",
+                "source_digest": _sha16(b),
+            }
+        )
     pq.write_table(pa.Table.from_pylist(blobs), root / "kathbath" / "shard.parquet")
     return root, items
 

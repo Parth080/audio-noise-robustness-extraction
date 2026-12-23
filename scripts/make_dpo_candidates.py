@@ -51,7 +51,11 @@ def main() -> None:
     unused = [u for u in utts if u["split"] == "train" and u["utt_id"] not in used]
     caps = {k: int(v) for k, v in (x.split("=") for x in args.per_source.split(","))}
     pool = select_train(unused, caps, DPO_SEED)
-    noise_rows = [n for n in read_jsonl(Path("data/manifests/noise.jsonl")) if n["split"] == "train" and n["status"] == "ok"]
+    noise_rows = [
+        n
+        for n in read_jsonl(Path("data/manifests/noise.jsonl"))
+        if n["split"] == "train" and n["status"] == "ok"
+    ]
     noise_ids = sorted(n["noise_id"] for n in noise_rows)
 
     device, dtype, _ = pick_device_and_dtype()
@@ -64,8 +68,17 @@ def main() -> None:
         rng = np.random.default_rng(derive_seed(DPO_SEED, "dpo-cond", u["utt_id"]))
         name, snr, _ = CONDITIONS[rng.choice(len(CONDITIONS), p=[c[2] for c in CONDITIONS])]
         nid = None if snr is None else noise_ids[int(rng.integers(len(noise_ids)))]
-        specs.append({"utt_id": u["utt_id"], "lang": u["lang"], "source": u["source"], "condition": name,
-                      "snr_db": snr, "noise_id": nid, "seed": derive_seed(DPO_SEED, "dpo-mix", u["utt_id"])})
+        specs.append(
+            {
+                "utt_id": u["utt_id"],
+                "lang": u["lang"],
+                "source": u["source"],
+                "condition": name,
+                "snr_db": snr,
+                "noise_id": nid,
+                "seed": derive_seed(DPO_SEED, "dpo-mix", u["utt_id"]),
+            }
+        )
     speech = store.load_many([s["utt_id"] for s in specs])
     rows = []
     for lang in sorted({s["lang"] for s in specs}):
@@ -84,16 +97,28 @@ def main() -> None:
             texts, _ = asr.transcribe(audios, lang, Decoding())
             rows += [{**s, "hyp": t} for s, t in zip(batch, texts, strict=True)]
         print(f"{lang}: {len(group)} speech candidates", flush=True)
-    (out / "speech.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    (out / "speech.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+    )
 
     nrows = []
     for i in range(0, len(noise_ids), args.batch_size):
         batch = noise_ids[i : i + args.batch_size]
         texts, _ = asr.transcribe([noise[n] for n in batch], "en", Decoding())
         nrows += [{"noise_id": n, "lang": "en", "hyp": t} for n, t in zip(batch, texts, strict=True)]
-    (out / "noise.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in nrows), encoding="utf-8")
-    meta = {"adapter": args.adapter, "model_revision": MODEL_REVISION, "merged_adapter": True, "dpo_seed": DPO_SEED,
-            "conditions": CONDITIONS, "n_speech": len(rows), "n_noise": len(nrows), "excluded_sft_utterances": len(used)}
+    (out / "noise.jsonl").write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in nrows), encoding="utf-8"
+    )
+    meta = {
+        "adapter": args.adapter,
+        "model_revision": MODEL_REVISION,
+        "merged_adapter": True,
+        "dpo_seed": DPO_SEED,
+        "conditions": CONDITIONS,
+        "n_speech": len(rows),
+        "n_noise": len(nrows),
+        "excluded_sft_utterances": len(used),
+    }
     (out / "candidates_meta.json").write_text(json.dumps(meta, indent=2))
     print(json.dumps(meta, indent=1))
 

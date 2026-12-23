@@ -22,8 +22,16 @@ from anr.audio import preprocess
 
 PACK_VERSION = "pack-v1"
 SHARD_BYTES = 400 << 20
-SCHEMA = pa.schema([("id", pa.string()), ("source", pa.string()), ("split", pa.string()),
-                    ("audio", pa.binary()), ("audio_format", pa.string()), ("packed_digest", pa.string())])
+SCHEMA = pa.schema(
+    [
+        ("id", pa.string()),
+        ("source", pa.string()),
+        ("split", pa.string()),
+        ("audio", pa.binary()),
+        ("audio_format", pa.string()),
+        ("packed_digest", pa.string()),
+    ]
+)
 
 
 def _digest(b: bytes) -> str:
@@ -54,7 +62,9 @@ def iter_encoded(raw_dir: Path, items: list[dict]):
         else:
             yield it, (raw_dir / ref).read_bytes(), Path(ref).suffix.lstrip(".")
     for shard, wanted in by_shard.items():
-        for batch in pq.ParquetFile(raw_dir / shard).iter_batches(batch_size=256, columns=["fname", "audio_filepath"]):
+        for batch in pq.ParquetFile(raw_dir / shard).iter_batches(
+            batch_size=256, columns=["fname", "audio_filepath"]
+        ):
             for row in batch.to_pylist():
                 it = wanted.get(row["fname"])
                 if it is not None:
@@ -76,8 +86,16 @@ def pack(raw_dir: Path, items: list[dict], out_dir: Path, prefix: str) -> list[d
         is_original = not it["audio_relpath"].endswith(".wav")  # WAVs were re-encoded, so no byte match
         if is_original and it.get("source_digest") and _digest(data) != it["source_digest"]:
             raise ValueError(f"source digest mismatch for {it['id']}")
-        rows.append({"id": it["id"], "source": it["source"], "split": it["split"], "audio": data,
-                     "audio_format": fmt, "packed_digest": _digest(data)})
+        rows.append(
+            {
+                "id": it["id"],
+                "source": it["source"],
+                "split": it["split"],
+                "audio": data,
+                "audio_format": fmt,
+                "packed_digest": _digest(data),
+            }
+        )
         index.append({"id": it["id"], "shard": f"{prefix}-{n:05d}.parquet", "packed_digest": _digest(data)})
         size += len(data)
         if size >= SHARD_BYTES:

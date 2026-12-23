@@ -45,22 +45,48 @@ def load_items(args, utts: dict[str, dict]) -> list[dict]:
         for u in sorted(utts.values(), key=lambda u: u["utt_id"]):
             if u["source"] == "slurp" and u["split"] == "test" and u["sentence_id"] not in seen:
                 seen.add(u["sentence_id"])
-                items.append({"id": u["sentence_id"], "kind": "command", "snr_tier": "oracle", "noise_group": None,
-                              "transcript": u["text"], "utt_id": u["utt_id"]})
+                items.append(
+                    {
+                        "id": u["sentence_id"],
+                        "kind": "command",
+                        "snr_tier": "oracle",
+                        "noise_group": None,
+                        "transcript": u["text"],
+                        "utt_id": u["utt_id"],
+                    }
+                )
     else:
         for p in read_jsonl(Path(args.transcripts) / "predictions.jsonl"):
             if p["lang"] == "en" and p["status"] == "ok":
-                items.append({"id": p["grid_id"], "kind": "command", "snr_tier": p["snr_tier"],
-                              "noise_group": p["noise_group"], "transcript": p["hyp"], "utt_id": p["utt_id"]})
+                items.append(
+                    {
+                        "id": p["grid_id"],
+                        "kind": "command",
+                        "snr_tier": p["snr_tier"],
+                        "noise_group": p["noise_group"],
+                        "transcript": p["hyp"],
+                        "utt_id": p["utt_id"],
+                    }
+                )
     for n in read_jsonl(Path(args.noise)):
-        items.append({"id": f"noise-{n['noise_id']}", "kind": "noise_only", "snr_tier": "noise_only",
-                      "noise_group": None, "transcript": n["hyp"], "utt_id": None})
+        items.append(
+            {
+                "id": f"noise-{n['noise_id']}",
+                "kind": "noise_only",
+                "snr_tier": "noise_only",
+                "noise_group": None,
+                "transcript": n["hyp"],
+                "utt_id": None,
+            }
+        )
     return items
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--adapter", required=True, help="extractor LoRA adapter dir (with its training run.json beside it)")
+    ap.add_argument(
+        "--adapter", required=True, help="extractor LoRA adapter dir (with its training run.json beside it)"
+    )
     ap.add_argument("--transcripts", required=True, help="'oracle' or an ASR eval run dir")
     ap.add_argument("--noise", required=True, help="noise-only transcripts from the same ASR model")
     ap.add_argument("--utterances", default="data/manifests/utterances.jsonl")
@@ -87,8 +113,11 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.time()
     transcripts = [it["transcript"] for it in items]
-    answers = model.generate(transcripts, args.batch_size, lambda done, total: print(
-        f"{done}/{total} unique transcripts", flush=True))
+    answers = model.generate(
+        transcripts,
+        args.batch_size,
+        lambda done, total: print(f"{done}/{total} unique transcripts", flush=True),
+    )
     outputs = {it["id"]: answer for it, answer in zip(items, answers, strict=True)}
 
     refs = []
@@ -110,26 +139,46 @@ def main() -> None:
     groups["all"] = list(range(len(items)))
     slices = {}
     for name, idx in sorted(groups.items()):
-        s, _ = score_extractions([refs[i] for i in idx], [outputs[items[i]["id"]] for i in idx], known_intents=known,
-                                 lang="en")
+        s, _ = score_extractions(
+            [refs[i] for i in idx], [outputs[items[i]["id"]] for i in idx], known_intents=known, lang="en"
+        )
         slices[name] = s.summary()
-    (out / "metrics.json").write_text(json.dumps({"run_id": run_id, "metric_version": METRICS_VERSION,
-                                                  "slices": slices}, indent=2))
-    run = {"run_id": run_id, "stage": "eval_slu", "status": "complete", "extractor_adapter": args.adapter,
-           "extractor_model": cfg["model"], "extractor_revision": cfg["model_revision"], "prompt_version": PROMPT_VERSION,
-           "transcripts": args.transcripts, "noise_transcripts": args.noise, "n_items": len(items),
-           "n_unique_transcripts": len({clip_transcript(t) for t in transcripts}), "adapter_merged": True,
-           "decoding": {"do_sample": False, "max_new_tokens": 128}, "device": device, "dtype": str(dtype),
-           "versions": {"python": platform.python_version(), "torch": torch.__version__,
-                        "transformers": transformers.__version__},
-           "command": " ".join([Path(sys.executable).name, *sys.argv]), "wall_seconds": round(time.time() - t0, 1),
-           "finished_at": datetime.now(UTC).isoformat()}
+    (out / "metrics.json").write_text(
+        json.dumps({"run_id": run_id, "metric_version": METRICS_VERSION, "slices": slices}, indent=2)
+    )
+    run = {
+        "run_id": run_id,
+        "stage": "eval_slu",
+        "status": "complete",
+        "extractor_adapter": args.adapter,
+        "extractor_model": cfg["model"],
+        "extractor_revision": cfg["model_revision"],
+        "prompt_version": PROMPT_VERSION,
+        "transcripts": args.transcripts,
+        "noise_transcripts": args.noise,
+        "n_items": len(items),
+        "n_unique_transcripts": len({clip_transcript(t) for t in transcripts}),
+        "adapter_merged": True,
+        "decoding": {"do_sample": False, "max_new_tokens": 128},
+        "device": device,
+        "dtype": str(dtype),
+        "versions": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "transformers": transformers.__version__,
+        },
+        "command": " ".join([Path(sys.executable).name, *sys.argv]),
+        "wall_seconds": round(time.time() - t0, 1),
+        "finished_at": datetime.now(UTC).isoformat(),
+    }
     (out / "run.json").write_text(json.dumps(run, indent=2))
     for name in sorted(slices):
         m = slices[name]
-        print(f"{name:22s} n={m['n']:5d} intent_acc={m['intent_accuracy']} slot_f1={m['slot_f1']} "
-              f"schema={m['schema_pass_rate']:.3f} abstain_ok={m['abstention_rate_unintelligible']} "
-              f"false_refusal={m['false_refusal_rate']}")
+        print(
+            f"{name:22s} n={m['n']:5d} intent_acc={m['intent_accuracy']} slot_f1={m['slot_f1']} "
+            f"schema={m['schema_pass_rate']:.3f} abstain_ok={m['abstention_rate_unintelligible']} "
+            f"false_refusal={m['false_refusal_rate']}"
+        )
 
 
 if __name__ == "__main__":

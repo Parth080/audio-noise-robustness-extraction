@@ -49,20 +49,24 @@ def load_rows(raw_dir: Path) -> list[dict]:
                 if not r["file"].endswith("-headset.flac"):
                     continue
                 m = recs[r["file"]]
-                rows.append({
-                    "task": "slu", "lang": "en", "source": "slurp",
-                    "utt_id": f"slurp-{d['slurp_id']}-{m['recid']}",
-                    "sentence_id": f"slurp-{d['slurp_id']}",
-                    "speaker_id": m["usrid"],
-                    "audio_relpath": f"slurp_real/{r['file']}",
-                    "official_split": official,
-                    "text": d["sentence"],
-                    "intent": f"{d['scenario']}_{d['action']}",
-                    "intent_raw": d["intent"],
-                    "label_version": LABEL_VERSION,
-                    "slots": parse_annotation(d["sentence_annotation"]),
-                    "label_source": "slurp sentence_annotation (crowdsourced, official release)",
-                })
+                rows.append(
+                    {
+                        "task": "slu",
+                        "lang": "en",
+                        "source": "slurp",
+                        "utt_id": f"slurp-{d['slurp_id']}-{m['recid']}",
+                        "sentence_id": f"slurp-{d['slurp_id']}",
+                        "speaker_id": m["usrid"],
+                        "audio_relpath": f"slurp_real/{r['file']}",
+                        "official_split": official,
+                        "text": d["sentence"],
+                        "intent": f"{d['scenario']}_{d['action']}",
+                        "intent_raw": d["intent"],
+                        "label_version": LABEL_VERSION,
+                        "slots": parse_annotation(d["sentence_annotation"]),
+                        "label_source": "slurp sentence_annotation (crowdsourced, official release)",
+                    }
+                )
     return rows
 
 
@@ -86,7 +90,9 @@ def assign_splits(rows: list[dict], seed: int) -> tuple[list[dict], dict]:
             deduped.append(r)
     kept = deduped
     stats = {
-        "n_input": len(rows), "n_kept": len(kept), "dropped": dict(dropped),
+        "n_input": len(rows),
+        "n_kept": len(kept),
+        "dropped": dict(dropped),
         "speakers_per_split": dict(Counter(speakers.values())),
         "rows_per_split": dict(Counter(r["split"] for r in kept)),
     }

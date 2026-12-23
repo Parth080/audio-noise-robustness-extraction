@@ -28,7 +28,9 @@ def test_mix_policy_is_deterministic_and_respects_clean_rate():
     clean = sum(d[0] is None for d in draws) / len(draws)
     assert 0.27 < clean < 0.33
     assert {d[0] for d in draws if d[0] is not None} == {0.0, 5.0}
-    assert p.draw(0, "u1", noise) != p.draw(1, "u1", noise) or p.draw(0, "u2", noise) != p.draw(1, "u2", noise)
+    assert p.draw(0, "u1", noise) != p.draw(1, "u1", noise) or p.draw(0, "u2", noise) != p.draw(
+        1, "u2", noise
+    )
 
 
 def test_length_buckets_cover_every_item_once():

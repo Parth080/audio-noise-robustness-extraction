@@ -77,13 +77,32 @@ def main() -> None:
     device, dtype, dev_info = pick_device_and_dtype()
     decoding = Decoding()
     run = {
-        "run_id": run_id, "stage": "eval_asr", "status": "running", "model": MODEL, "model_revision": MODEL_REVISION,
-        "adapter": args.adapter, "decoding": decoding.to_dict(), "language": "forced from manifest",
-        "device": device, "dtype": str(dtype), "device_info": dev_info, "batch_size": args.batch_size,
-        "inputs": {"grid": str(grid_path), "grid_sha16": sha16(grid_path), "utterances_sha16": sha16(utt_path)},
-        "limit_utts": args.limit_utts, "n_grid_rows": len(grid), "resumed_rows": len(done),
-        "versions": {"python": platform.python_version(), "torch": torch.__version__,
-                     "transformers": transformers.__version__, "numpy": np.__version__},
+        "run_id": run_id,
+        "stage": "eval_asr",
+        "status": "running",
+        "model": MODEL,
+        "model_revision": MODEL_REVISION,
+        "adapter": args.adapter,
+        "decoding": decoding.to_dict(),
+        "language": "forced from manifest",
+        "device": device,
+        "dtype": str(dtype),
+        "device_info": dev_info,
+        "batch_size": args.batch_size,
+        "inputs": {
+            "grid": str(grid_path),
+            "grid_sha16": sha16(grid_path),
+            "utterances_sha16": sha16(utt_path),
+        },
+        "limit_utts": args.limit_utts,
+        "n_grid_rows": len(grid),
+        "resumed_rows": len(done),
+        "versions": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "transformers": transformers.__version__,
+            "numpy": np.__version__,
+        },
         "command": " ".join([Path(sys.executable).name, *sys.argv]),
         "started_at": datetime.now(UTC).isoformat(),
     }
@@ -109,16 +128,32 @@ def main() -> None:
                 noise = store.load_noise_many(sorted({g["noise_id"] for g in block if g["noise_id"]}))
                 ready, records = [], []
                 for g in block:
-                    rec = {k: g[k] for k in ("grid_id", "utt_id", "split", "source", "lang", "snr_tier",
-                                             "target_snr_db", "noise_id", "noise_group")}
+                    rec = {
+                        k: g[k]
+                        for k in (
+                            "grid_id",
+                            "utt_id",
+                            "split",
+                            "source",
+                            "lang",
+                            "snr_tier",
+                            "target_snr_db",
+                            "noise_id",
+                            "noise_group",
+                        )
+                    }
                     rec["ref"] = utts[g["utt_id"]]["text"]
                     if g["status"] != "ok":
                         records.append({**rec, "status": "rejected_in_manifest", "hyp": None})
                         continue
                     x = speech[g["utt_id"]]
-                    mix, info = mix_at_snr(x, noise.get(g["noise_id"]), g["target_snr_db"], g["seed"],
-                                           g.get("noise_offset"))
-                    if g["target_snr_db"] is not None and abs(info.achieved_snr_db - g["achieved_snr_db"]) > REPLAY_TOL_DB:
+                    mix, info = mix_at_snr(
+                        x, noise.get(g["noise_id"]), g["target_snr_db"], g["seed"], g.get("noise_offset")
+                    )
+                    if (
+                        g["target_snr_db"] is not None
+                        and abs(info.achieved_snr_db - g["achieved_snr_db"]) > REPLAY_TOL_DB
+                    ):
                         records.append({**rec, "status": "replay_mismatch", "hyp": None})
                         continue
                     ready.append((rec, mix))
@@ -127,11 +162,21 @@ def main() -> None:
                     try:
                         texts, secs = asr.transcribe([m for _, m in batch], lang, decoding)
                     except ValueError as e:
-                        records += [{**r, "status": "skipped", "reason": str(e), "hyp": None} for r, _ in batch]
+                        records += [
+                            {**r, "status": "skipped", "reason": str(e), "hyp": None} for r, _ in batch
+                        ]
                         continue
                     for (r, m), t in zip(batch, texts, strict=True):
-                        records.append({**r, "status": "ok", "hyp": t, "audio_s": round(len(m) / 16000, 3),
-                                        "batch_seconds": round(secs, 4), "batch_size": len(batch)})
+                        records.append(
+                            {
+                                **r,
+                                "status": "ok",
+                                "hyp": t,
+                                "audio_s": round(len(m) / 16000, 3),
+                                "batch_seconds": round(secs, 4),
+                                "batch_size": len(batch),
+                            }
+                        )
                 for r in records:
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
                 f.flush()
@@ -142,13 +187,20 @@ def main() -> None:
     preds = read_jsonl(pred_path)
     metrics, status_counts = write_metrics(preds, out, run_id)
     audio_s = sum(p.get("audio_s", 0) for p in preds if p["status"] == "ok")
-    run.update(status="complete", finished_at=datetime.now(UTC).isoformat(), status_counts=dict(status_counts),
-               wall_seconds=round(time.time() - t_start, 1), audio_seconds=round(audio_s, 1),
-               peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if device == "cuda" else None)
+    run.update(
+        status="complete",
+        finished_at=datetime.now(UTC).isoformat(),
+        status_counts=dict(status_counts),
+        wall_seconds=round(time.time() - t_start, 1),
+        audio_seconds=round(audio_s, 1),
+        peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if device == "cuda" else None,
+    )
     (out / "run.json").write_text(json.dumps(run, indent=2))
     for m in metrics:
         if m["slice"] == "tier":
-            print(f"{m['source']}/{m['lang']} {m['snr_tier']:>5}: n={m['n']} WER={m['wer']:.3f} CER={m['cer']:.3f}")
+            print(
+                f"{m['source']}/{m['lang']} {m['snr_tier']:>5}: n={m['n']} WER={m['wer']:.3f} CER={m['cer']:.3f}"
+            )
 
 
 if __name__ == "__main__":

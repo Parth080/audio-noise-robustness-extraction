@@ -10,8 +10,13 @@ from pathlib import Path
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--condition", action="append", nargs=3, required=True,
-                        metavar=("LABEL", "ASR_METRICS_CSV", "EXTRACTOR_METRICS_JSON"))
+    parser.add_argument(
+        "--condition",
+        action="append",
+        nargs=3,
+        required=True,
+        metavar=("LABEL", "ASR_METRICS_CSV", "EXTRACTOR_METRICS_JSON"),
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -30,12 +35,22 @@ def main() -> None:
     for i, (condition, asr_path, slu_path) in enumerate(args.condition):
         color = colors[i % len(colors)]
         with Path(asr_path).open() as stream:
-            rows = {(row["lang"], row["snr_tier"]): row for row in csv.DictReader(stream) if row["slice"] == "tier"}
+            rows = {
+                (row["lang"], row["snr_tier"]): row
+                for row in csv.DictReader(stream)
+                if row["slice"] == "tier"
+            }
         for col, (lang, name) in enumerate(langs.items()):
             for r, metric in enumerate(("cer", "wer")):
                 ax = asr_axes[r, col]
-                ax.plot(labels, [float(rows[lang, tier][metric]) for tier in tiers], color=color, marker="o",
-                        markersize=4, label=condition)
+                ax.plot(
+                    labels,
+                    [float(rows[lang, tier][metric]) for tier in tiers],
+                    color=color,
+                    marker="o",
+                    markersize=4,
+                    label=condition,
+                )
                 if col == 0:
                     ax.set_ylabel({"cer": "Character error rate", "wer": "Word error rate"}[metric])
                 if r == 0:
@@ -45,22 +60,35 @@ def main() -> None:
                 ax.grid(axis="y", alpha=0.25)
 
         slices = json.loads(Path(slu_path).read_text())["slices"]
-        for ax, metric, title in zip(slu_axes[:2], ("intent_accuracy", "slot_f1"),
-                                     ("Intent accuracy", "Slot F1"), strict=True):
-            ax.plot(labels, [slices[f"tier={tier}"][metric] for tier in tiers], color=color, marker="o",
-                    markersize=4, label=condition)
+        for ax, metric, title in zip(
+            slu_axes[:2], ("intent_accuracy", "slot_f1"), ("Intent accuracy", "Slot F1"), strict=True
+        ):
+            ax.plot(
+                labels,
+                [slices[f"tier={tier}"][metric] for tier in tiers],
+                color=color,
+                marker="o",
+                markersize=4,
+                label=condition,
+            )
             ax.set(title=title, xlabel="SNR (dB)")
             ax.grid(axis="y", alpha=0.25)
         noise = slices["kind=noise_only"]
         bar = slu_axes[2].bar(i, noise["abstention_rate_unintelligible"], color=color)
-        slu_axes[2].bar_label(bar, labels=[f"{noise['abstain_on_unintelligible']}/{noise['n_unintelligible']}"],
-                              padding=3, fontsize=8)
+        slu_axes[2].bar_label(
+            bar,
+            labels=[f"{noise['abstain_on_unintelligible']}/{noise['n_unintelligible']}"],
+            padding=3,
+            fontsize=8,
+        )
 
     for ax in slu_axes:
         ax.set_ylim(0, 1.12)
         ax.yaxis.set_major_formatter(PercentFormatter(1.0))
     slu_axes[2].set(title="Noise-only refusal")
-    slu_axes[2].set_xticks(range(len(args.condition)), [c[0] for c in args.condition], rotation=25, ha="right")
+    slu_axes[2].set_xticks(
+        range(len(args.condition)), [c[0] for c in args.condition], rotation=25, ha="right"
+    )
     fig.suptitle("Speech recognition under background noise")
     slu_fig.suptitle("English command understanding")
     asr_axes[0, 1].legend(fontsize=8, loc="upper left")

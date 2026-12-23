@@ -29,9 +29,12 @@ def pick_device_and_dtype() -> tuple[str, torch.dtype, dict]:
     """Probe the device before choosing precision. T4 (sm_75) has no BF16, so use FP16."""
     if torch.cuda.is_available():
         cap = torch.cuda.get_device_capability(0)
-        info = {"device_name": torch.cuda.get_device_name(0), "capability": f"{cap[0]}.{cap[1]}",
-                "bf16_supported": torch.cuda.is_bf16_supported(),
-                "total_memory_gb": round(torch.cuda.get_device_properties(0).total_memory / 2**30, 2)}
+        info = {
+            "device_name": torch.cuda.get_device_name(0),
+            "capability": f"{cap[0]}.{cap[1]}",
+            "bf16_supported": torch.cuda.is_bf16_supported(),
+            "total_memory_gb": round(torch.cuda.get_device_properties(0).total_memory / 2**30, 2),
+        }
         return "cuda", torch.float16, info
     if torch.backends.mps.is_available():
         return "mps", torch.float16, {"device_name": "apple-mps"}
@@ -39,8 +42,15 @@ def pick_device_and_dtype() -> tuple[str, torch.dtype, dict]:
 
 
 class WhisperASR:
-    def __init__(self, model_id: str, revision: str, device: str, dtype: torch.dtype, adapter: str | None = None,
-                 merge_adapter: bool = False):
+    def __init__(
+        self,
+        model_id: str,
+        revision: str,
+        device: str,
+        dtype: torch.dtype,
+        adapter: str | None = None,
+        merge_adapter: bool = False,
+    ):
         from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
         self.processor = AutoProcessor.from_pretrained(model_id, revision=revision)
@@ -62,8 +72,12 @@ class WhisperASR:
         t0 = time.perf_counter()
         feats = self.processor(audios, sampling_rate=SAMPLE_RATE, return_tensors="pt")
         ids = self.model.generate(
-            feats.input_features.to(self.device, self.dtype), language=LANG_NAMES[lang], task=decoding.task,
-            num_beams=decoding.num_beams, do_sample=decoding.do_sample, max_new_tokens=decoding.max_new_tokens,
+            feats.input_features.to(self.device, self.dtype),
+            language=LANG_NAMES[lang],
+            task=decoding.task,
+            num_beams=decoding.num_beams,
+            do_sample=decoding.do_sample,
+            max_new_tokens=decoding.max_new_tokens,
         )
         texts = self.processor.batch_decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False)
         if self.device == "cuda":

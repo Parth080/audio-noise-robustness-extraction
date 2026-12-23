@@ -41,7 +41,9 @@ def setup_code(extra_pip: list[str]) -> str:
         with tarfile.open(bundle[0]) as tf:
             tf.extractall(CODE_DIR, filter="data")
     else:
-        roots = [Path(p).parents[2] for p in glob.glob("/kaggle/input/**/src/anr/__init__.py", recursive=True)]
+        roots = [
+            Path(p).parents[2] for p in glob.glob("/kaggle/input/**/src/anr/__init__.py", recursive=True)
+        ]
         if len(roots) != 1:
             raise SystemExit(f"expected one code bundle under /kaggle/input, found {roots}")
         shutil.copytree(roots[0], CODE_DIR, dirs_exist_ok=True)
@@ -51,8 +53,10 @@ def setup_code(extra_pip: list[str]) -> str:
     sha = Path(commits[0]).read_text().strip()
     expected = globals().get("EXPECTED_COMMIT")
     if expected and sha != expected:
-        raise SystemExit(f"attached code bundle is {sha[:7]}, expected {expected[:7]}: Kaggle served an older "
-                         "dataset version; re-run after it updates")
+        raise SystemExit(
+            f"attached code bundle is {sha[:7]}, expected {expected[:7]}: Kaggle served an older "
+            "dataset version; re-run after it updates"
+        )
     if extra_pip:
         subprocess.run([sys.executable, "-m", "pip", "install", "-q", *extra_pip], check=True)
     os.environ["PYTHONPATH"] = str(CODE_DIR / "src")
@@ -97,7 +101,13 @@ class HubCheckpoints:
       adapters/<run_id>/ and delete the temporary checkpoints from HF
     """
 
-    LOGS = ("train_log.jsonl", "first_batch.json", "first_example.json", "reference_logps.json", "validation.json")
+    LOGS = (
+        "train_log.jsonl",
+        "first_batch.json",
+        "first_example.json",
+        "reference_logps.json",
+        "validation.json",
+    )
 
     def __init__(self, run_id: str, run_dir: Path, every_s: int = 600, keep_candidate_adapters: bool = False):
         import threading
@@ -154,8 +164,13 @@ class HubCheckpoints:
         for name in self.LOGS:
             if (self.run_dir / name).exists():
                 shutil.copy(self.run_dir / name, stage / name)
-        self.api.upload_folder(repo_id=HF_REPO, folder_path=str(stage), path_in_repo=self.remote, delete_patterns=["*"],
-                               commit_message=f"Checkpoint {self.run_id} {ck.name} (temporary, for resume)")
+        self.api.upload_folder(
+            repo_id=HF_REPO,
+            folder_path=str(stage),
+            path_in_repo=self.remote,
+            delete_patterns=["*"],
+            commit_message=f"Checkpoint {self.run_id} {ck.name} (temporary, for resume)",
+        )
         self.uploaded = ck.name
         print(f"synced {ck.name} to HF", flush=True)
 
@@ -195,9 +210,16 @@ class HubCheckpoints:
                     shutil.copy(self.run_dir / name, stage / name)
             files = sorted(str(p.relative_to(stage)) for p in stage.rglob("*") if p.is_file())
             print("uploading adapter files:", files)
-            self.api.upload_folder(repo_id=HF_REPO, folder_path=str(stage), path_in_repo=f"adapters/{self.run_id}",
-                                   commit_message=f"Add LoRA adapter {self.run_id} (code {code_commit[:7]}, Kaggle T4)")
+            self.api.upload_folder(
+                repo_id=HF_REPO,
+                folder_path=str(stage),
+                path_in_repo=f"adapters/{self.run_id}",
+                commit_message=f"Add LoRA adapter {self.run_id} (code {code_commit[:7]}, Kaggle T4)",
+            )
             if not keep_checkpoints:
-                self.api.delete_folder(path_in_repo=f"checkpoints/{self.run_id}", repo_id=HF_REPO,
-                                       commit_message=f"Remove temporary checkpoints for completed run {self.run_id}")
+                self.api.delete_folder(
+                    path_in_repo=f"checkpoints/{self.run_id}",
+                    repo_id=HF_REPO,
+                    commit_message=f"Remove temporary checkpoints for completed run {self.run_id}",
+                )
         return info

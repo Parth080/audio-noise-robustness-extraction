@@ -12,9 +12,22 @@ print("config:", cfg)
 from huggingface_hub import HfApi, snapshot_download
 
 data = Path(snapshot_download(HF_REPO, allow_patterns=["data/**"], local_dir="/tmp/hfdata"))
-cmd = [sys.executable, "scripts/eval_asr.py", "--grid", str(data / cfg["grid"]),
-       "--utterances", str(data / "data/manifests/utterances.jsonl"), "--audio", str(data / "data/audio"),
-       "--out", str(WORK / "runs"), "--run-name", cfg["run_name"], "--batch-size", str(cfg["batch_size"])]
+cmd = [
+    sys.executable,
+    "scripts/eval_asr.py",
+    "--grid",
+    str(data / cfg["grid"]),
+    "--utterances",
+    str(data / "data/manifests/utterances.jsonl"),
+    "--audio",
+    str(data / "data/audio"),
+    "--out",
+    str(WORK / "runs"),
+    "--run-name",
+    cfg["run_name"],
+    "--batch-size",
+    str(cfg["batch_size"]),
+]
 if cfg.get("limit_utts"):
     cmd += ["--limit-utts", str(cfg["limit_utts"])]
 if cfg.get("adapter"):
@@ -28,6 +41,10 @@ info["code_commit"] = sha
 files = sorted(p.name for p in run_dir.iterdir())
 print("uploading", run_dir.name, files)
 assert set(files) <= {"run.json", "predictions.jsonl", "metrics.json", "metrics.csv"}, files
-HfApi().upload_folder(repo_id=HF_REPO, folder_path=str(run_dir), path_in_repo=f"runs/{run_dir.name}",
-                      commit_message=f"Add eval run {run_dir.name} (code {sha[:7]})")
+HfApi().upload_folder(
+    repo_id=HF_REPO,
+    folder_path=str(run_dir),
+    path_in_repo=f"runs/{run_dir.name}",
+    commit_message=f"Add eval run {run_dir.name} (code {sha[:7]})",
+)
 print("done", run_dir.name)

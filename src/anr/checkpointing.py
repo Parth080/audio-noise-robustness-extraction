@@ -33,8 +33,10 @@ def set_rng_state(s: dict) -> list[str]:
 
 
 def latest_complete(run_dir: Path) -> Path | None:
-    ckpts = sorted((p for p in run_dir.glob("ckpt-*") if (p / "COMPLETE").exists()),
-                   key=lambda p: int(p.name.split("-")[1]))
+    ckpts = sorted(
+        (p for p in run_dir.glob("ckpt-*") if (p / "COMPLETE").exists()),
+        key=lambda p: int(p.name.split("-")[1]),
+    )
     return ckpts[-1] if ckpts else None
 
 

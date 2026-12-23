@@ -79,8 +79,10 @@ def max_repeat_run(text: str) -> int:
 
 def load_samples(config: str, n: int, revision: str):
     path = hf_hub_download(
-        DATASET, f"parquet-data/{config}/test-00000-of-00001.parquet",
-        repo_type="dataset", revision=revision,
+        DATASET,
+        f"parquet-data/{config}/test-00000-of-00001.parquet",
+        repo_type="dataset",
+        revision=revision,
     )
     table = pq.read_table(path, columns=["id", "path", "audio", "transcription"]).to_pylist()
     # FLEURS has several speakers per sentence; keep one recording per sentence id,
@@ -120,18 +122,35 @@ def main() -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     processor = AutoProcessor.from_pretrained(args.model, revision=model_rev)
-    model = AutoModelForSpeechSeq2Seq.from_pretrained(args.model, revision=model_rev, dtype=dtype).to(device).eval()
+    model = (
+        AutoModelForSpeechSeq2Seq.from_pretrained(args.model, revision=model_rev, dtype=dtype)
+        .to(device)
+        .eval()
+    )
 
     run = {
-        "run_id": run_id, "stage": "feasibility_clean_baseline", "status": "running",
-        "model": args.model, "model_revision": model_rev,
-        "dataset": DATASET, "dataset_revision": data_rev, "split": "test",
-        "n_per_lang": args.n, "decoding": {"num_beams": 1, "do_sample": False, "task": "transcribe", "language": "forced"},
-        "device": device, "dtype": str(dtype), "batch_size": args.batch_size,
-        "versions": {"python": platform.python_version(), "torch": torch.__version__,
-                     "transformers": transformers.__version__, "jiwer": getattr(jiwer, "__version__", "unknown")},
+        "run_id": run_id,
+        "stage": "feasibility_clean_baseline",
+        "status": "running",
+        "model": args.model,
+        "model_revision": model_rev,
+        "dataset": DATASET,
+        "dataset_revision": data_rev,
+        "split": "test",
+        "n_per_lang": args.n,
+        "decoding": {"num_beams": 1, "do_sample": False, "task": "transcribe", "language": "forced"},
+        "device": device,
+        "dtype": str(dtype),
+        "batch_size": args.batch_size,
+        "versions": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "transformers": transformers.__version__,
+            "jiwer": getattr(jiwer, "__version__", "unknown"),
+        },
         "normalizer": "NFC + lowercase + Unicode P*/S* -> space (keeps marks)",
-        "started_at": datetime.now(UTC).isoformat(), "langs": {},
+        "started_at": datetime.now(UTC).isoformat(),
+        "langs": {},
     }
     (out_dir / "run.json").write_text(json.dumps(run, indent=2))
 
@@ -149,8 +168,12 @@ def main() -> None:
             feats = processor([s["audio"] for s in batch], sampling_rate=SAMPLE_RATE, return_tensors="pt")
             with torch.inference_mode():
                 ids = model.generate(
-                    feats.input_features.to(device, dtype), language=whisper_lang, task="transcribe",
-                    num_beams=1, do_sample=False, max_new_tokens=440,
+                    feats.input_features.to(device, dtype),
+                    language=whisper_lang,
+                    task="transcribe",
+                    num_beams=1,
+                    do_sample=False,
+                    max_new_tokens=440,
                 )
             hyps += processor.batch_decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False)
         infer_s = time.time() - t0
@@ -165,30 +188,51 @@ def main() -> None:
 
         with (out_dir / f"{code}.jsonl").open("w") as f:
             for s, h, rn, hn in zip(samples, hyps, refs_n, hyps_n):
-                f.write(json.dumps({
-                    "lang": code, "id": s["id"], "path": s["path"], "duration_s": round(len(s["audio"]) / SAMPLE_RATE, 3),
-                    "ref": s["ref"], "hyp_raw": h, "ref_norm": rn, "hyp_norm": hn,
-                    "cer": round(jiwer.cer(rn, hn), 4) if rn else None,
-                    "script_fraction": script_fraction(hn, script), "max_repeat_run": max_repeat_run(hn),
-                }, ensure_ascii=False) + "\n")
+                f.write(
+                    json.dumps(
+                        {
+                            "lang": code,
+                            "id": s["id"],
+                            "path": s["path"],
+                            "duration_s": round(len(s["audio"]) / SAMPLE_RATE, 3),
+                            "ref": s["ref"],
+                            "hyp_raw": h,
+                            "ref_norm": rn,
+                            "hyp_norm": hn,
+                            "cer": round(jiwer.cer(rn, hn), 4) if rn else None,
+                            "script_fraction": script_fraction(hn, script),
+                            "max_repeat_run": max_repeat_run(hn),
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
 
         sf_vals = [v for v in (script_fraction(h, script) for h in hyps_n) if v is not None]
         run["langs"][code] = {
-            "fleurs_config": config, "parquet_sha256_16": digest, "n": len(samples),
-            "wer": round(w.wer, 4), "cer": round(c.cer, 4),
+            "fleurs_config": config,
+            "parquet_sha256_16": digest,
+            "n": len(samples),
+            "wer": round(w.wer, 4),
+            "cer": round(c.cer, 4),
             "word_edits": {"S": w.substitutions, "D": w.deletions, "I": w.insertions, "ref_words": ref_words},
             "char_edits": {"S": c.substitutions, "D": c.deletions, "I": c.insertions, "ref_chars": ref_chars},
             "mean_script_fraction": round(float(np.mean(sf_vals)), 4) if sf_vals else None,
             "n_wrong_script_gt_20pct": sum(v < 0.8 for v in sf_vals),
             "n_repeat_run_ge_4": sum(max_repeat_run(h) >= 4 for h in hyps_n),
             "n_empty_hyp": sum(not h for h in hyps_n),
-            "audio_s": round(audio_s, 1), "load_s": round(load_s, 1), "infer_s": round(infer_s, 1),
+            "audio_s": round(audio_s, 1),
+            "load_s": round(load_s, 1),
+            "infer_s": round(infer_s, 1),
             "rtf": round(infer_s / audio_s, 4),
         }
         (out_dir / "run.json").write_text(json.dumps(run, indent=2))
         L = run["langs"][code]
-        print(f"{code}: n={L['n']} WER={L['wer']:.1%} CER={L['cer']:.1%} "
-              f"script={L['mean_script_fraction']} repeats={L['n_repeat_run_ge_4']} rtf={L['rtf']}", flush=True)
+        print(
+            f"{code}: n={L['n']} WER={L['wer']:.1%} CER={L['cer']:.1%} "
+            f"script={L['mean_script_fraction']} repeats={L['n_repeat_run_ge_4']} rtf={L['rtf']}",
+            flush=True,
+        )
 
     run["status"] = "complete"
     run["finished_at"] = datetime.now(UTC).isoformat()

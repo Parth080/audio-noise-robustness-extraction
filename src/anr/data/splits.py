@@ -10,7 +10,9 @@ from anr.mixing import derive_seed
 SPLITS = ("train", "devel", "test")
 
 
-def assign_groups(groups: Iterable[str], seed: int, fractions: dict[str, float], salt: str = "") -> dict[str, str]:
+def assign_groups(
+    groups: Iterable[str], seed: int, fractions: dict[str, float], salt: str = ""
+) -> dict[str, str]:
     """Assign each group (e.g. a speaker) to one split.
 
     Groups are ordered by a seeded hash, then cut by cumulative fraction. The result
@@ -42,4 +44,6 @@ def assert_disjoint(rows: list[dict], keys: Iterable[str], split_key: str = "spl
         leaks = find_leaks(rows, key, split_key)
         if leaks:
             sample = dict(list(leaks.items())[:3])
-            raise AssertionError(f"{len(leaks)} values of '{key}' appear in more than one split, e.g. {sample}")
+            raise AssertionError(
+                f"{len(leaks)} values of '{key}' appear in more than one split, e.g. {sample}"
+            )

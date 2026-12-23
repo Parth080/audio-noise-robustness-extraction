@@ -57,7 +57,9 @@ def encode_labels(tokenizer, text: str, lang: str) -> list[int]:
     return ids
 
 
-def collate(features: list[np.ndarray], label_ids: list[list[int]], pad_id: int, max_label_len: int = 448) -> dict:
+def collate(
+    features: list[np.ndarray], label_ids: list[list[int]], pad_id: int, max_label_len: int = 448
+) -> dict:
     """Stack log-mel features; build decoder inputs and masked labels.
 
     decoder_input_ids = ids[:-1], labels = ids[1:], with the prompt positions masked so
@@ -91,6 +93,9 @@ def select_train(utts: list[dict], caps: dict, seed: int) -> list[dict]:
         pool = [u for u in utts if u["split"] == "train" and u["source"] == source]
         langs = sorted({u["lang"] for u in pool})
         for lang in langs:
-            rows = sorted((u for u in pool if u["lang"] == lang), key=lambda u: derive_seed(seed, "train-select", u["utt_id"]))
+            rows = sorted(
+                (u for u in pool if u["lang"] == lang),
+                key=lambda u: derive_seed(seed, "train-select", u["utt_id"]),
+            )
             out += rows[: cap // len(langs)]
     return sorted(out, key=lambda u: u["utt_id"])

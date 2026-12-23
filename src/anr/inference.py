@@ -41,8 +41,9 @@ def merge_overlap(left: str, right: str, overlap_seconds: float) -> str:
     before, after = left.split(), right.split()
 
     def normalized(word: str) -> str:
-        return "".join(c for c in unicodedata.normalize("NFC", word).casefold()
-                       if unicodedata.category(c)[0] in "LMN")
+        return "".join(
+            c for c in unicodedata.normalize("NFC", word).casefold() if unicodedata.category(c)[0] in "LMN"
+        )
 
     limit = min(len(before), len(after), math.ceil(overlap_seconds * 8), 32)
     tail, head = [normalized(w) for w in before[-limit:]], [normalized(w) for w in after[:limit]]
@@ -63,10 +64,19 @@ def audio_info(path: Path):
     return info
 
 
-def transcribe_file(path: Path, transcribe: Callable[[np.ndarray], str], chunk_seconds: float,
-                    overlap_seconds: float, timeout_seconds: float) -> dict:
-    if (not 1 <= chunk_seconds <= 30 or not 0 <= overlap_seconds <= chunk_seconds - 1
-            or not math.isfinite(timeout_seconds) or timeout_seconds <= 0):
+def transcribe_file(
+    path: Path,
+    transcribe: Callable[[np.ndarray], str],
+    chunk_seconds: float,
+    overlap_seconds: float,
+    timeout_seconds: float,
+) -> dict:
+    if (
+        not 1 <= chunk_seconds <= 30
+        or not 0 <= overlap_seconds <= chunk_seconds - 1
+        or not math.isfinite(timeout_seconds)
+        or timeout_seconds <= 0
+    ):
         raise ValueError("use a 1–30 s chunk, at least 1 s of stride and a positive timeout")
     started = time.perf_counter()
     deadline = started + timeout_seconds
@@ -75,7 +85,9 @@ def transcribe_file(path: Path, transcribe: Callable[[np.ndarray], str], chunk_s
     transcript, chunks = "", []
     first_text_seconds, previous_end, preprocess_seconds = None, None, 0.0
     with sf.SoundFile(path) as audio:
-        for start, end in chunk_windows(info.frames, round(chunk_seconds * rate), round(overlap_seconds * rate)):
+        for start, end in chunk_windows(
+            info.frames, round(chunk_seconds * rate), round(overlap_seconds * rate)
+        ):
             t0 = time.perf_counter()
             if t0 >= deadline:
                 chunks.append({"start_s": start / rate, "end_s": end / rate, "status": "timeout"})
@@ -109,12 +121,18 @@ def transcribe_file(path: Path, transcribe: Callable[[np.ndarray], str], chunk_s
     duration = info.frames / rate
     elapsed = time.perf_counter() - started
     latencies = [c["seconds"] for c in chunks if c["status"] == "ok"]
-    return {"status": "complete" if all(c["status"] == "ok" for c in chunks) else "partial",
-            "transcript": transcript, "chunks": chunks, "audio_seconds": duration,
-            "preprocessing_seconds": preprocess_seconds, "transcription_seconds": elapsed,
-            "first_text_seconds": first_text_seconds, "real_time_factor": elapsed / duration,
-            "chunk_p50_seconds": float(np.percentile(latencies, 50)) if latencies else None,
-            "chunk_p95_seconds": float(np.percentile(latencies, 95)) if latencies else None}
+    return {
+        "status": "complete" if all(c["status"] == "ok" for c in chunks) else "partial",
+        "transcript": transcript,
+        "chunks": chunks,
+        "audio_seconds": duration,
+        "preprocessing_seconds": preprocess_seconds,
+        "transcription_seconds": elapsed,
+        "first_text_seconds": first_text_seconds,
+        "real_time_factor": elapsed / duration,
+        "chunk_p50_seconds": float(np.percentile(latencies, 50)) if latencies else None,
+        "chunk_p95_seconds": float(np.percentile(latencies, 95)) if latencies else None,
+    }
 
 
 def main() -> None:
@@ -125,13 +143,22 @@ def main() -> None:
     parser.add_argument("--extractor", help="local Qwen extractor adapter directory, English only")
     parser.add_argument("--chunk-seconds", type=float, default=25)
     parser.add_argument("--overlap-seconds", type=float, default=2)
-    parser.add_argument("--timeout-seconds", type=float, default=180,
-                        help="processing budget after loading Whisper, checked between model calls")
+    parser.add_argument(
+        "--timeout-seconds",
+        type=float,
+        default=180,
+        help="processing budget after loading Whisper, checked between model calls",
+    )
     parser.add_argument("--cuda-memory-gib", type=float, default=12)
     args = parser.parse_args()
-    if (not 1 <= args.chunk_seconds <= 30 or not 0 <= args.overlap_seconds <= args.chunk_seconds - 1
-            or not math.isfinite(args.timeout_seconds) or args.timeout_seconds <= 0
-            or not math.isfinite(args.cuda_memory_gib) or args.cuda_memory_gib <= 0):
+    if (
+        not 1 <= args.chunk_seconds <= 30
+        or not 0 <= args.overlap_seconds <= args.chunk_seconds - 1
+        or not math.isfinite(args.timeout_seconds)
+        or args.timeout_seconds <= 0
+        or not math.isfinite(args.cuda_memory_gib)
+        or args.cuda_memory_gib <= 0
+    ):
         parser.error("invalid chunk, overlap, timeout or CUDA memory limit")
     if args.extractor and args.lang != "en":
         parser.error("the intent extractor supports English")
@@ -158,13 +185,20 @@ def main() -> None:
     model = WhisperASR(MODEL, MODEL_REVISION, device, dtype, adapter=args.adapter)
     loaded = time.perf_counter()
     decoding = Decoding()
-    result = transcribe_file(args.audio, lambda samples, asr=model: asr.transcribe([samples], args.lang, decoding)[0][0],
-                             args.chunk_seconds, args.overlap_seconds, args.timeout_seconds)
+    result = transcribe_file(
+        args.audio,
+        lambda samples, asr=model: asr.transcribe([samples], args.lang, decoding)[0][0],
+        args.chunk_seconds,
+        args.overlap_seconds,
+        args.timeout_seconds,
+    )
     del model
     gc.collect()
 
     normalized = normalize_text(result["transcript"], args.lang)
-    result.update(intent=None, slots=[], abstain=True if not normalized or result["status"] != "complete" else None)
+    result.update(
+        intent=None, slots=[], abstain=True if not normalized or result["status"] != "complete" else None
+    )
     if result["status"] != "complete":
         result["abstain_reason"] = "incomplete_transcription"
     elif not normalized:
@@ -178,27 +212,38 @@ def main() -> None:
             if device == "cuda":
                 torch.cuda.empty_cache()
             try:
-                extractor = IntentExtractor(EXTRACTOR_MODEL, EXTRACTOR_REVISION, args.extractor, device, dtype)
+                extractor = IntentExtractor(
+                    EXTRACTOR_MODEL, EXTRACTOR_REVISION, args.extractor, device, dtype
+                )
                 output = extractor.generate([result["transcript"]])[0]
                 parsed, error = parse_extraction(output, "en")
             except (ValueError, RuntimeError, OSError) as exc:
-                result.update(status="partial", abstain=True, abstain_reason="extractor_error",
-                              extractor_error=str(exc))
+                result.update(
+                    status="partial", abstain=True, abstain_reason="extractor_error", extractor_error=str(exc)
+                )
             else:
                 if time.perf_counter() - loaded >= args.timeout_seconds:
                     result.update(status="partial", abstain=True, abstain_reason="processing_timeout")
                 elif parsed is None:
                     result.update(status="partial", abstain=True, abstain_reason=error)
                 else:
-                    result.update(intent=parsed.intent, slots=[{"type": k, "value": v} for k, v in parsed.slots],
-                                  abstain=parsed.abstain)
+                    result.update(
+                        intent=parsed.intent,
+                        slots=[{"type": k, "value": v} for k, v in parsed.slots],
+                        abstain=parsed.abstain,
+                    )
 
     rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    result.update(language=args.lang, device=device, chunk_seconds=args.chunk_seconds,
-                  overlap_seconds=args.overlap_seconds, model_load_seconds=loaded - started,
-                  end_to_end_seconds=time.perf_counter() - started,
-                  peak_rss_mib=rss / (2**20 if sys.platform == "darwin" else 1024),
-                  cuda_peak_allocated_mib=torch.cuda.max_memory_allocated() / 2**20 if device == "cuda" else None)
+    result.update(
+        language=args.lang,
+        device=device,
+        chunk_seconds=args.chunk_seconds,
+        overlap_seconds=args.overlap_seconds,
+        model_load_seconds=loaded - started,
+        end_to_end_seconds=time.perf_counter() - started,
+        peak_rss_mib=rss / (2**20 if sys.platform == "darwin" else 1024),
+        cuda_peak_allocated_mib=torch.cuda.max_memory_allocated() / 2**20 if device == "cuda" else None,
+    )
     print(json.dumps(result, ensure_ascii=False))
     if result["status"] != "complete":
         raise SystemExit(2)

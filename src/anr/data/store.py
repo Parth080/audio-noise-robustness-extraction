@@ -33,7 +33,9 @@ def load_many(raw_dir: Path, refs: list[str]) -> dict[str, np.ndarray]:
         for batch in pf.iter_batches(batch_size=256, columns=["fname", "audio_filepath"]):
             for row in batch.to_pylist():
                 if row["fname"] in wanted:
-                    audio, sr = sf.read(io.BytesIO(row["audio_filepath"]["bytes"]), dtype="float32", always_2d=True)
+                    audio, sr = sf.read(
+                        io.BytesIO(row["audio_filepath"]["bytes"]), dtype="float32", always_2d=True
+                    )
                     out[f"{shard}#{row['fname']}"] = preprocess(audio, sr)
     missing = [r for r in refs if r not in out]
     if missing:

@@ -40,12 +40,16 @@ def load_rows(raw_dir: Path, with_audio_stats: bool = True) -> list[dict]:
             official = "valid" if "/valid-" in relpath else "train"
             spk = f"kathbath-{code}-{r['speaker_id']}"
             row = {
-                "task": "asr", "lang": code, "source": "kathbath",
+                "task": "asr",
+                "lang": code,
+                "source": "kathbath",
                 "utt_id": f"kathbath-{code}-{Path(r['fname']).stem}",
                 "sentence_id": f"kathbath-{code}-{normalize_text(r['text'])}",
-                "speaker_id": spk, "gender": r["gender"].lower(),
+                "speaker_id": spk,
+                "gender": r["gender"].lower(),
                 "audio_relpath": f"{relpath}#{r['fname']}",
-                "official_split": official, "text": r["text"],
+                "official_split": official,
+                "text": r["text"],
                 "label_source": "kathbath transcript (official release)",
                 "duration_s": round(r["duration"], 4),
             }
@@ -58,9 +62,12 @@ def load_rows(raw_dir: Path, with_audio_stats: bool = True) -> list[dict]:
 def assign_splits(rows: list[dict], seed: int) -> tuple[list[dict], dict]:
     test_speakers = {r["speaker_id"] for r in rows if r["official_split"] == "valid"}
     train_speakers = {r["speaker_id"] for r in rows if r["official_split"] == "train"} - test_speakers
-    devel = assign_groups(sorted(train_speakers), seed,
-                          {"devel": DEVEL_SPEAKER_FRACTION, "train": 1 - DEVEL_SPEAKER_FRACTION},
-                          salt="kathbath-speaker")
+    devel = assign_groups(
+        sorted(train_speakers),
+        seed,
+        {"devel": DEVEL_SPEAKER_FRACTION, "train": 1 - DEVEL_SPEAKER_FRACTION},
+        salt="kathbath-speaker",
+    )
     kept, dropped = [], Counter()
     for r in rows:
         if r["official_split"] == "valid":
@@ -83,13 +90,27 @@ def assign_splits(rows: list[dict], seed: int) -> tuple[list[dict], dict]:
             continue
         final.append(r)
     stats = {
-        "n_input": len(rows), "n_kept": len(final), "dropped": dict(dropped),
-        "rows_per_split": {f"{lang}/{s}": n for (lang, s), n in
-                           sorted(Counter((r["lang"], r["split"]) for r in final).items())},
-        "speakers_per_split": {f"{lang}/{s}": n for (lang, s), n in sorted(
-            Counter((r["lang"], r["split"]) for r in {(r["speaker_id"], r["lang"], r["split"]): r
-                                                       for r in final}.values()).items())},
-        "gender_per_split": {f"{lang}/{s}/{g}": n for (lang, s, g), n in
-                             sorted(Counter((r["lang"], r["split"], r["gender"]) for r in final).items())},
+        "n_input": len(rows),
+        "n_kept": len(final),
+        "dropped": dict(dropped),
+        "rows_per_split": {
+            f"{lang}/{s}": n
+            for (lang, s), n in sorted(Counter((r["lang"], r["split"]) for r in final).items())
+        },
+        "speakers_per_split": {
+            f"{lang}/{s}": n
+            for (lang, s), n in sorted(
+                Counter(
+                    (r["lang"], r["split"])
+                    for r in {(r["speaker_id"], r["lang"], r["split"]): r for r in final}.values()
+                ).items()
+            )
+        },
+        "gender_per_split": {
+            f"{lang}/{s}/{g}": n
+            for (lang, s, g), n in sorted(
+                Counter((r["lang"], r["split"], r["gender"]) for r in final).items()
+            )
+        },
     }
     return final, stats

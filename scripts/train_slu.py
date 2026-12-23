@@ -92,12 +92,25 @@ def main() -> None:
 
     tok = AutoTokenizer.from_pretrained(cfg["model"], revision=cfg["model_revision"])
     base_dtype = getattr(torch, tc.get("base_dtype", "float32")) if cuda else torch.float32
-    model = AutoModelForCausalLM.from_pretrained(cfg["model"], revision=cfg["model_revision"], dtype=base_dtype)
+    model = AutoModelForCausalLM.from_pretrained(
+        cfg["model"], revision=cfg["model_revision"], dtype=base_dtype
+    )
     lc = cfg["lora"]
-    model = get_peft_model(model, LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=lc["dropout"],
-                                             target_modules=lc["target_modules"], bias="none", task_type="CAUSAL_LM"))
+    model = get_peft_model(
+        model,
+        LoraConfig(
+            r=lc["r"],
+            lora_alpha=lc["alpha"],
+            lora_dropout=lc["dropout"],
+            target_modules=lc["target_modules"],
+            bias="none",
+            task_type="CAUSAL_LM",
+        ),
+    )
     if tc.get("gradient_checkpointing"):
-        model.base_model.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        model.base_model.model.gradient_checkpointing_enable(
+            gradient_checkpointing_kwargs={"use_reentrant": False}
+        )
     model.to(device).train()
     lora_modules = sorted({n.rsplit(".lora_A", 1)[0] for n, _ in model.named_parameters() if ".lora_A" in n})
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -126,27 +139,61 @@ def main() -> None:
         sched.load_state_dict(state["scheduler"])
         scaler.load_state_dict(state["scaler"])
         not_restored = set_rng_state(state["rng"])
-        step, start_epoch, start_batch, resumed_from = state["step"], state["epoch"], state["next_batch"], ck.name
-        print(f"resumed from {ck.name}: step {step}, lr {sched.get_last_lr()[0]:.3e}, "
-              f"not restored: {not_restored or 'none'}", flush=True)
+        step, start_epoch, start_batch, resumed_from = (
+            state["step"],
+            state["epoch"],
+            state["next_batch"],
+            ck.name,
+        )
+        print(
+            f"resumed from {ck.name}: step {step}, lr {sched.get_last_lr()[0]:.3e}, "
+            f"not restored: {not_restored or 'none'}",
+            flush=True,
+        )
 
     first = examples[0]
     ids, lab = encoded[first["id"]]
-    (run_dir / "first_example.json").write_text(json.dumps({
-        "id": first["id"], "full_text": tok.decode(ids),
-        "supervised_text": tok.decode([t for t in lab if t != IGNORE]),
-        "n_tokens": len(ids), "n_supervised": sum(t != IGNORE for t in lab)}, ensure_ascii=False, indent=2))
+    (run_dir / "first_example.json").write_text(
+        json.dumps(
+            {
+                "id": first["id"],
+                "full_text": tok.decode(ids),
+                "supervised_text": tok.decode([t for t in lab if t != IGNORE]),
+                "n_tokens": len(ids),
+                "n_supervised": sum(t != IGNORE for t in lab),
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
     run = {
-        "run_id": run_id, "stage": "train_slu_lora", "status": "running", "model": cfg["model"],
-        "model_revision": cfg["model_revision"], "config": cfg, "config_sha16": meta["config_sha"],
-        "data_sha16": data_sha, "code_commit": args.code_commit, "device": device,
-        "precision": "fp16 autocast + GradScaler" if amp_dtype else "fp32", "base_weights_dtype": str(base_dtype),
-        "trainable_params": trainable, "total_params": total, "lora_modules_resolved": len(lora_modules),
-        "n_examples": len(examples), "max_tokens": max(len(v[0]) for v in encoded.values()),
-        "optimizer_steps_total": total_steps, "resumed_from": resumed_from, "state_not_restored": not_restored,
-        "versions": {"python": platform.python_version(), "torch": torch.__version__,
-                     "transformers": transformers.__version__},
-        "command": " ".join([Path(sys.executable).name, *sys.argv]), "started_at": datetime.now(UTC).isoformat(),
+        "run_id": run_id,
+        "stage": "train_slu_lora",
+        "status": "running",
+        "model": cfg["model"],
+        "model_revision": cfg["model_revision"],
+        "config": cfg,
+        "config_sha16": meta["config_sha"],
+        "data_sha16": data_sha,
+        "code_commit": args.code_commit,
+        "device": device,
+        "precision": "fp16 autocast + GradScaler" if amp_dtype else "fp32",
+        "base_weights_dtype": str(base_dtype),
+        "trainable_params": trainable,
+        "total_params": total,
+        "lora_modules_resolved": len(lora_modules),
+        "n_examples": len(examples),
+        "max_tokens": max(len(v[0]) for v in encoded.values()),
+        "optimizer_steps_total": total_steps,
+        "resumed_from": resumed_from,
+        "state_not_restored": not_restored,
+        "versions": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "transformers": transformers.__version__,
+        },
+        "command": " ".join([Path(sys.executable).name, *sys.argv]),
+        "started_at": datetime.now(UTC).isoformat(),
     }
     if cuda:
         run["device_name"] = torch.cuda.get_device_name(0)
@@ -155,9 +202,19 @@ def main() -> None:
     print(f"trainable {trainable:,} / {total:,}; {len(examples)} examples; {total_steps} steps", flush=True)
 
     def save(next_epoch: int, next_batch: int) -> None:
-        save_checkpoint(run_dir, step, model, {"optimizer": opt.state_dict(), "scheduler": sched.state_dict(),
-                                               "scaler": scaler.state_dict(), "epoch": next_epoch,
-                                               "next_batch": next_batch}, meta)
+        save_checkpoint(
+            run_dir,
+            step,
+            model,
+            {
+                "optimizer": opt.state_dict(),
+                "scheduler": sched.state_dict(),
+                "scaler": scaler.state_dict(),
+                "epoch": next_epoch,
+                "next_batch": next_batch,
+            },
+            meta,
+        )
 
     log = (run_dir / "train_log.jsonl").open("a")
     t0, seen, micro = time.time(), 0, 0
@@ -167,7 +224,10 @@ def main() -> None:
         perm = np.random.default_rng(derive_seed(seed, "slu-batches", str(epoch))).permutation(len(batches))
         batches = [batches[i] for i in perm]
         for b_idx in range(start_batch if epoch == start_epoch else 0, len(batches)):
-            inputs = {k: v.to(device) for k, v in collate([encoded[e["id"]] for e in batches[b_idx]], pad_id).items()}
+            inputs = {
+                k: v.to(device)
+                for k, v in collate([encoded[e["id"]] for e in batches[b_idx]], pad_id).items()
+            }
             with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
                 loss = model(**inputs).loss / accum
             scaler.scale(loss).backward()
@@ -183,9 +243,15 @@ def main() -> None:
             opt.zero_grad(set_to_none=True)
             step += 1
             if step % tc["log_every_steps"] == 0 or step == total_steps:
-                rec = {"step": step, "epoch": epoch, "loss": round(loss.item() * accum, 4), "lr": sched.get_last_lr()[0],
-                       "grad_norm": round(float(gnorm), 4), "examples_per_s": round(seen / (time.time() - t0), 2),
-                       "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2) if cuda else None}
+                rec = {
+                    "step": step,
+                    "epoch": epoch,
+                    "loss": round(loss.item() * accum, 4),
+                    "lr": sched.get_last_lr()[0],
+                    "grad_norm": round(float(gnorm), 4),
+                    "examples_per_s": round(seen / (time.time() - t0), 2),
+                    "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2) if cuda else None,
+                }
                 log.write(json.dumps(rec) + "\n")
                 log.flush()
                 print(rec, flush=True)
@@ -200,9 +266,13 @@ def main() -> None:
     save(tc["epochs"], 0)
     model.save_pretrained(run_dir / "adapter")
     (run_dir / "adapter" / "README.md").unlink(missing_ok=True)
-    run.update(status="complete", finished_at=datetime.now(UTC).isoformat(), optimizer_steps=step,
-               wall_seconds_this_session=round(time.time() - t0, 1),
-               peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if cuda else None)
+    run.update(
+        status="complete",
+        finished_at=datetime.now(UTC).isoformat(),
+        optimizer_steps=step,
+        wall_seconds_this_session=round(time.time() - t0, 1),
+        peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if cuda else None,
+    )
     (run_dir / "run.json").write_text(json.dumps(run, indent=2, default=str))
     print("done", run_id, flush=True)
 

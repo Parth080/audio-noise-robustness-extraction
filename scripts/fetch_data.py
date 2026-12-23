@@ -23,7 +23,9 @@ def main() -> None:
     args = ap.parse_args()
 
     patterns = list(GROUPS) + (["data/audio/**"] if args.audio else [])
-    root = Path(snapshot_download(HF_REPO, revision=args.revision, allow_patterns=patterns, local_dir=args.dest))
+    root = Path(
+        snapshot_download(HF_REPO, revision=args.revision, allow_patterns=patterns, local_dir=args.dest)
+    )
     files = sorted(p for p in (root / "data").rglob("*") if p.is_file() and ".cache" not in p.parts)
     if not any(p.parent.name == "manifests" for p in files):
         raise SystemExit(f"no manifests downloaded from {HF_REPO}@{args.revision}")

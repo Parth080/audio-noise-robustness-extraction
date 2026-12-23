@@ -71,8 +71,10 @@ def set_rng_state(s: dict) -> list[str]:
 
 
 def latest_complete(run_dir: Path) -> Path | None:
-    ckpts = sorted((p for p in run_dir.glob("ckpt-*") if (p / "COMPLETE").exists()),
-                   key=lambda p: int(p.name.split("-")[1]))
+    ckpts = sorted(
+        (p for p in run_dir.glob("ckpt-*") if (p / "COMPLETE").exists()),
+        key=lambda p: int(p.name.split("-")[1]),
+    )
     return ckpts[-1] if ckpts else None
 
 
@@ -122,21 +124,33 @@ def main() -> None:
     model.config.forced_decoder_ids = None
     model.generation_config.forced_decoder_ids = None
     lc = cfg["lora"]
-    model = get_peft_model(model, LoraConfig(r=lc["r"], lora_alpha=lc["alpha"], lora_dropout=lc["dropout"],
-                                             target_modules=lc["target_modules"], bias="none"))
+    model = get_peft_model(
+        model,
+        LoraConfig(
+            r=lc["r"],
+            lora_alpha=lc["alpha"],
+            lora_dropout=lc["dropout"],
+            target_modules=lc["target_modules"],
+            bias="none",
+        ),
+    )
     lora_modules = sorted({n.rsplit(".lora_A", 1)[0] for n, _ in model.named_parameters() if ".lora_A" in n})
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     total = sum(p.numel() for p in model.parameters())
     if cfg["train"].get("gradient_checkpointing"):
         # Non-reentrant checkpointing lets gradients reach LoRA weights even though base weights are frozen.
-        model.base_model.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
+        model.base_model.model.gradient_checkpointing_enable(
+            gradient_checkpointing_kwargs={"use_reentrant": False}
+        )
         model.base_model.model.config.use_cache = False
     model.to(device).train()
 
     tc = cfg["train"]
     utts = read_jsonl(utt_path)
     train = select_train(utts, tc["sources"], seed)
-    noise_ids = sorted(n["noise_id"] for n in read_jsonl(noise_path) if n["split"] == "train" and n["status"] == "ok")
+    noise_ids = sorted(
+        n["noise_id"] for n in read_jsonl(noise_path) if n["split"] == "train" and n["status"] == "ok"
+    )
     mix = MixPolicy(cfg["mix"]["p_clean"], tuple(cfg["mix"]["snr_choices"]), cfg["mix"]["seed"])
     store = PackedStore(root / "data/audio")
     labels = {u["utt_id"]: encode_labels(tok, u["text"], u["lang"]) for u in train}
@@ -158,31 +172,57 @@ def main() -> None:
         from peft import set_peft_model_state_dict
         from safetensors.torch import load_file
 
-        set_peft_model_state_dict(model, load_file(ck / "adapter" / "adapter_model.safetensors", device=device))
-        state = torch.load(ck / "state.pt", map_location="cpu", weights_only=False)  # RNG states must stay on CPU
+        set_peft_model_state_dict(
+            model, load_file(ck / "adapter" / "adapter_model.safetensors", device=device)
+        )
+        state = torch.load(
+            ck / "state.pt", map_location="cpu", weights_only=False
+        )  # RNG states must stay on CPU
         opt.load_state_dict(state["optimizer"])
         sched.load_state_dict(state["scheduler"])
         scaler.load_state_dict(state["scaler"])
         not_restored = set_rng_state(state["rng"])
         step, start_epoch, start_batch = state["step"], state["epoch"], state["next_batch"]
         resumed_from = ck.name
-        print(f"resumed from {ck.name}: step {step}, epoch {start_epoch}, next batch {start_batch}; "
-              f"lr {sched.get_last_lr()[0]:.3e}; not restored: {not_restored or 'none'}", flush=True)
+        print(
+            f"resumed from {ck.name}: step {step}, epoch {start_epoch}, next batch {start_batch}; "
+            f"lr {sched.get_last_lr()[0]:.3e}; not restored: {not_restored or 'none'}",
+            flush=True,
+        )
 
     run = {
-        "run_id": run_id, "stage": "train_asr_lora", "status": "running", "model": model_id, "model_revision": revision,
-        "config": cfg, "config_sha16": config_sha, "manifest_sha16": manifest_sha, "code_commit": args.code_commit,
-        "device": device, "precision": "fp16 autocast + GradScaler" if amp_dtype else "fp32",
-        "base_weights_dtype": str(base_dtype), "lora_weights_dtype": str(next(p.dtype for p in model.parameters() if p.requires_grad)),
+        "run_id": run_id,
+        "stage": "train_asr_lora",
+        "status": "running",
+        "model": model_id,
+        "model_revision": revision,
+        "config": cfg,
+        "config_sha16": config_sha,
+        "manifest_sha16": manifest_sha,
+        "code_commit": args.code_commit,
+        "device": device,
+        "precision": "fp16 autocast + GradScaler" if amp_dtype else "fp32",
+        "base_weights_dtype": str(base_dtype),
+        "lora_weights_dtype": str(next(p.dtype for p in model.parameters() if p.requires_grad)),
         "gradient_checkpointing": bool(cfg["train"].get("gradient_checkpointing")),
-        "lora_modules_resolved": len(lora_modules), "lora_module_examples": lora_modules[:6],
-        "trainable_params": trainable, "total_params": total, "n_train_utterances": len(train),
-        "train_per_source_lang": {f"{s}/{lang}": sum(u["source"] == s and u["lang"] == lang for u in train)
-                                  for s, lang in sorted({(u["source"], u["lang"]) for u in train})},
-        "batches_per_epoch": batches_per_epoch, "optimizer_steps_total": total_steps,
-        "resumed_from": resumed_from, "state_not_restored": not_restored,
-        "versions": {"python": platform.python_version(), "torch": torch.__version__,
-                     "transformers": transformers.__version__},
+        "lora_modules_resolved": len(lora_modules),
+        "lora_module_examples": lora_modules[:6],
+        "trainable_params": trainable,
+        "total_params": total,
+        "n_train_utterances": len(train),
+        "train_per_source_lang": {
+            f"{s}/{lang}": sum(u["source"] == s and u["lang"] == lang for u in train)
+            for s, lang in sorted({(u["source"], u["lang"]) for u in train})
+        },
+        "batches_per_epoch": batches_per_epoch,
+        "optimizer_steps_total": total_steps,
+        "resumed_from": resumed_from,
+        "state_not_restored": not_restored,
+        "versions": {
+            "python": platform.python_version(),
+            "torch": torch.__version__,
+            "transformers": transformers.__version__,
+        },
         "command": " ".join([Path(sys.executable).name, *sys.argv]),
         "started_at": datetime.now(UTC).isoformat(),
     }
@@ -190,8 +230,11 @@ def main() -> None:
         run["device_name"] = torch.cuda.get_device_name(0)
         torch.cuda.reset_peak_memory_stats()
     (run_dir / "run.json").write_text(json.dumps(run, indent=2, default=str))
-    print(f"trainable {trainable:,} / {total:,} params; {len(lora_modules)} LoRA modules; "
-          f"{len(train)} utterances; {total_steps} optimizer steps", flush=True)
+    print(
+        f"trainable {trainable:,} / {total:,} params; {len(lora_modules)} LoRA modules; "
+        f"{len(train)} utterances; {total_steps} optimizer steps",
+        flush=True,
+    )
 
     def save_adapter(path: Path) -> None:
         model.save_pretrained(path)
@@ -202,10 +245,23 @@ def main() -> None:
         if ck.exists():
             shutil.rmtree(ck)
         save_adapter(ck / "adapter")
-        torch.save({"optimizer": opt.state_dict(), "scheduler": sched.state_dict(), "scaler": scaler.state_dict(),
-                    "rng": rng_state(), "step": step, "epoch": next_epoch, "next_batch": next_batch}, ck / "state.pt")
-        (ck / "meta.json").write_text(json.dumps({"config_sha": config_sha, "manifest_sha": manifest_sha,
-                                                  "step": step, "run_id": run_id}))
+        torch.save(
+            {
+                "optimizer": opt.state_dict(),
+                "scheduler": sched.state_dict(),
+                "scaler": scaler.state_dict(),
+                "rng": rng_state(),
+                "step": step,
+                "epoch": next_epoch,
+                "next_batch": next_batch,
+            },
+            ck / "state.pt",
+        )
+        (ck / "meta.json").write_text(
+            json.dumps(
+                {"config_sha": config_sha, "manifest_sha": manifest_sha, "step": step, "run_id": run_id}
+            )
+        )
         (ck / "COMPLETE").write_text(datetime.now(UTC).isoformat())
         for old in sorted(run_dir.glob("ckpt-*"), key=lambda p: int(p.name.split("-")[1]))[:-2]:
             shutil.rmtree(old)
@@ -216,7 +272,10 @@ def main() -> None:
         draws = [mix.draw(epoch, u["utt_id"], noise_ids) for u in batch]
         speech = store.load_many([u["utt_id"] for u in batch])
         noise = store.load_noise_many(sorted({d[1] for d in draws if d[1]}))
-        audios = [make_example(speech[u["utt_id"]], noise.get(d[1]), d[0], d[2]) for u, d in zip(batch, draws, strict=True)]
+        audios = [
+            make_example(speech[u["utt_id"]], noise.get(d[1]), d[0], d[2])
+            for u, d in zip(batch, draws, strict=True)
+        ]
         feats = fe(audios, sampling_rate=16000, return_tensors="np").input_features
         return draws, collate(list(feats), [labels[u["utt_id"]] for u in batch], tok.pad_token_id)
 
@@ -227,7 +286,9 @@ def main() -> None:
     t0, seen, micro = time.time(), 0, 0
     data_wait, compute = 0.0, 0.0
     for epoch in range(start_epoch, tc["epochs"]):
-        epoch_batches = length_buckets(train, bs, np.random.default_rng(derive_seed(seed, "batches", str(epoch))))
+        epoch_batches = length_buckets(
+            train, bs, np.random.default_rng(derive_seed(seed, "batches", str(epoch)))
+        )
         first = start_batch if epoch == start_epoch else 0
         nxt = pool.submit(prepare, epoch, epoch_batches[first]) if first < len(epoch_batches) else None
         for b_idx in range(first, len(epoch_batches)):
@@ -240,12 +301,20 @@ def main() -> None:
             tc0 = time.time()
             if step == 0 and micro == 0 and resumed_from is None:
                 ex = inputs["labels"][0]
-                (run_dir / "first_batch.json").write_text(json.dumps({
-                    "utt_id": batch[0]["utt_id"], "mix": list(draws[0][:2]),
-                    "decoder_input": tok.decode(inputs["decoder_input_ids"][0]),
-                    "supervised_targets": tok.decode(ex[ex != IGNORE]),
-                    "n_supervised": int((ex != IGNORE).sum()), "feature_shape": list(inputs["input_features"].shape),
-                }, ensure_ascii=False, indent=2))
+                (run_dir / "first_batch.json").write_text(
+                    json.dumps(
+                        {
+                            "utt_id": batch[0]["utt_id"],
+                            "mix": list(draws[0][:2]),
+                            "decoder_input": tok.decode(inputs["decoder_input_ids"][0]),
+                            "supervised_targets": tok.decode(ex[ex != IGNORE]),
+                            "n_supervised": int((ex != IGNORE).sum()),
+                            "feature_shape": list(inputs["input_features"].shape),
+                        },
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
             inputs = {k: v.to(device) for k, v in inputs.items()}
             inputs["input_features"] = inputs["input_features"].to(base_dtype)
             with torch.autocast(device_type="cuda", dtype=amp_dtype, enabled=amp_dtype is not None):
@@ -267,10 +336,19 @@ def main() -> None:
                 torch.cuda.synchronize()
             compute += time.time() - tc0
             if step % tc["log_every_steps"] == 0 or step == total_steps:
-                rec = {"step": step, "epoch": epoch, "loss": round(loss.item() * accum, 4), "lr": sched.get_last_lr()[0],
-                       "grad_norm": round(float(gnorm), 4), "samples_per_s": round(seen / (time.time() - t0), 2),
-                       "data_wait_s": round(data_wait, 1), "compute_s": round(compute, 1),
-                       "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2) if device == "cuda" else None}
+                rec = {
+                    "step": step,
+                    "epoch": epoch,
+                    "loss": round(loss.item() * accum, 4),
+                    "lr": sched.get_last_lr()[0],
+                    "grad_norm": round(float(gnorm), 4),
+                    "samples_per_s": round(seen / (time.time() - t0), 2),
+                    "data_wait_s": round(data_wait, 1),
+                    "compute_s": round(compute, 1),
+                    "peak_vram_gb": round(torch.cuda.max_memory_allocated() / 2**30, 2)
+                    if device == "cuda"
+                    else None,
+                }
                 log.write(json.dumps(rec) + "\n")
                 log.flush()
                 print(rec, flush=True)
@@ -285,10 +363,16 @@ def main() -> None:
     pool.shutdown()
     save(tc["epochs"], 0)
     save_adapter(run_dir / "adapter")
-    run.update(status="complete", finished_at=datetime.now(UTC).isoformat(), optimizer_steps=step,
-               wall_seconds_this_session=round(time.time() - t0, 1), samples_this_session=seen,
-               data_wait_seconds=round(data_wait, 1), compute_seconds=round(compute, 1),
-               peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if device == "cuda" else None)
+    run.update(
+        status="complete",
+        finished_at=datetime.now(UTC).isoformat(),
+        optimizer_steps=step,
+        wall_seconds_this_session=round(time.time() - t0, 1),
+        samples_this_session=seen,
+        data_wait_seconds=round(data_wait, 1),
+        compute_seconds=round(compute, 1),
+        peak_vram_gb=round(torch.cuda.max_memory_allocated() / 2**30, 2) if device == "cuda" else None,
+    )
     (run_dir / "run.json").write_text(json.dumps(run, indent=2, default=str))
     print("done", run_id, flush=True)
 

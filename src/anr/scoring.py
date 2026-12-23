@@ -23,14 +23,30 @@ def aggregate(preds: list[dict]) -> list[dict]:
     for (kind, source, lang, tier, ng), ps in sorted(groups.items()):
         refs, hyps = [p["ref"] for p in ps], [p["hyp"] for p in ps]
         w, c = word_edits(refs, hyps, lang), char_edits(refs, hyps, lang)
-        rows.append({"slice": kind, "source": source, "lang": lang, "snr_tier": tier, "noise_group": ng,
-                     "n": len(ps), "wer": w.rate, "cer": c.rate,
-                     "word_S": w.substitutions, "word_D": w.deletions, "word_I": w.insertions, "ref_words": w.ref_len,
-                     "char_S": c.substitutions, "char_D": c.deletions, "char_I": c.insertions, "ref_chars": c.ref_len,
-                     "empty_hyp": sum(not normalize_text(p["hyp"], lang) for p in ps),
-                     "metric_version": METRICS_VERSION, "norm_version": NORM_VERSION})
+        rows.append(
+            {
+                "slice": kind,
+                "source": source,
+                "lang": lang,
+                "snr_tier": tier,
+                "noise_group": ng,
+                "n": len(ps),
+                "wer": w.rate,
+                "cer": c.rate,
+                "word_S": w.substitutions,
+                "word_D": w.deletions,
+                "word_I": w.insertions,
+                "ref_words": w.ref_len,
+                "char_S": c.substitutions,
+                "char_D": c.deletions,
+                "char_I": c.insertions,
+                "ref_chars": c.ref_len,
+                "empty_hyp": sum(not normalize_text(p["hyp"], lang) for p in ps),
+                "metric_version": METRICS_VERSION,
+                "norm_version": NORM_VERSION,
+            }
+        )
     return rows
-
 
 
 def write_metrics(preds: list[dict], out: Path, run_id: str) -> tuple[list[dict], dict]:
@@ -41,7 +57,17 @@ def write_metrics(preds: list[dict], out: Path, run_id: str) -> tuple[list[dict]
         w.writeheader()
         w.writerows(metrics)
     status_counts = dict(Counter(p["status"] for p in preds))
-    (out / "metrics.json").write_text(json.dumps({"run_id": run_id, "status_counts": status_counts,
-                                                  "norm_version": NORM_VERSION, "metric_version": METRICS_VERSION,
-                                                  "slices": metrics}, indent=2, ensure_ascii=False))
+    (out / "metrics.json").write_text(
+        json.dumps(
+            {
+                "run_id": run_id,
+                "status_counts": status_counts,
+                "norm_version": NORM_VERSION,
+                "metric_version": METRICS_VERSION,
+                "slices": metrics,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
     return metrics, status_counts

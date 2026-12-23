@@ -43,8 +43,13 @@ def main() -> None:
             texts, _ = asr.transcribe([clips[n] for n in batch], "en", Decoding())
             for nid, t in zip(batch, texts, strict=True):
                 n_text += bool(t.strip())
-                f.write(json.dumps({"noise_id": nid, "split": args.split, "hyp": t, "adapter": args.adapter},
-                                   ensure_ascii=False) + "\n")
+                f.write(
+                    json.dumps(
+                        {"noise_id": nid, "split": args.split, "hyp": t, "adapter": args.adapter},
+                        ensure_ascii=False,
+                    )
+                    + "\n"
+                )
     print(f"{args.split}: {len(ids)} noise-only clips, {n_text} produced non-empty text -> {out}")
 
 

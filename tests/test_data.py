@@ -11,7 +11,9 @@ from anr.data.splits import assert_disjoint, assign_groups, find_leaks
 def test_assign_groups_is_order_independent_and_complete():
     groups = [f"spk{i}" for i in range(100)]
     a = assign_groups(groups, seed=0, fractions={"train": 0.6, "devel": 0.15, "test": 0.25})
-    b = assign_groups(list(reversed(groups)) + groups, seed=0, fractions={"train": 0.6, "devel": 0.15, "test": 0.25})
+    b = assign_groups(
+        list(reversed(groups)) + groups, seed=0, fractions={"train": 0.6, "devel": 0.15, "test": 0.25}
+    )
     assert a == b and set(a) == set(groups)
     counts = {s: sum(v == s for v in a.values()) for s in ("train", "devel", "test")}
     assert counts == {"train": 60, "devel": 15, "test": 25}
@@ -41,7 +43,9 @@ def test_find_leaks_and_assert_disjoint():
 
 def test_parse_annotation():
     assert parse_annotation("wake me up at [time : seven am] [date : tomorrow]") == [
-        {"type": "time", "value": "seven am"}, {"type": "date", "value": "tomorrow"}]
+        {"type": "time", "value": "seven am"},
+        {"type": "date", "value": "tomorrow"},
+    ]
     assert parse_annotation("no slots here") == []
     with pytest.raises(ValueError):
         parse_annotation("broken [time seven am]")
@@ -57,12 +61,25 @@ def _write_slurp_fixture(d, n_speakers=20):
             recs, mrecs = [], {}
             for s in range(n_speakers):
                 f = f"audio-{sid}-{s}-headset.flac"
-                recs += [{"file": f, "status": "correct"}, {"file": f.replace("-headset", ""), "status": "correct"}]
+                recs += [
+                    {"file": f, "status": "correct"},
+                    {"file": f.replace("-headset", ""), "status": "correct"},
+                ]
                 mrecs[f] = mrecs[f.replace("-headset", "")] = {"recid": sid * 100 + s, "usrid": f"U{s}"}
             text = "same text everywhere" if k == 0 else f"{official} sentence {k}"
-            lines.append(json.dumps({"slurp_id": sid, "sentence": text, "sentence_annotation": text,
-                                     "intent": "set" if k == 1 else "alarm_set", "scenario": "alarm",
-                                     "action": "set", "recordings": recs}))
+            lines.append(
+                json.dumps(
+                    {
+                        "slurp_id": sid,
+                        "sentence": text,
+                        "sentence_annotation": text,
+                        "intent": "set" if k == 1 else "alarm_set",
+                        "scenario": "alarm",
+                        "action": "set",
+                        "recordings": recs,
+                    }
+                )
+            )
             meta[str(sid)] = {"recordings": mrecs}
             sid += 1
         (d / f"{official}.jsonl").write_text("\n".join(lines) + "\n")

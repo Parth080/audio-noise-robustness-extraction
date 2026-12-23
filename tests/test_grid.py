@@ -46,9 +46,11 @@ def test_load_noise_trims_at_source_rate_and_rejects_short_span(tmp_path):
 
 
 def test_cross_split_source_recordings_are_rejected_outside_first_split():
-    rows = [{"src_file": "a", "split": "devel", "status": "ok"},
-            {"src_file": "a", "split": "test", "status": "ok"},
-            {"src_file": "b", "split": "test", "status": "ok"}]
+    rows = [
+        {"src_file": "a", "split": "devel", "status": "ok"},
+        {"src_file": "a", "split": "test", "status": "ok"},
+        {"src_file": "b", "split": "test", "status": "ok"},
+    ]
     out = mark_cross_split_sources(rows)
     assert [r["status"] for r in out] == ["ok", "rejected", "ok"]
     assert_disjoint([r for r in out if r["status"] == "ok"], ["src_file"])
@@ -58,9 +60,18 @@ def test_cross_split_source_recordings_are_rejected_outside_first_split():
 
 
 def _kb_row(spk, official, text, i):
-    return {"task": "asr", "lang": "hi", "source": "kathbath", "utt_id": f"u{spk}-{official}-{i}",
-            "sentence_id": f"s-{text}", "speaker_id": f"spk{spk}", "gender": "female",
-            "audio_relpath": "x", "official_split": official, "text": text}
+    return {
+        "task": "asr",
+        "lang": "hi",
+        "source": "kathbath",
+        "utt_id": f"u{spk}-{official}-{i}",
+        "sentence_id": f"s-{text}",
+        "speaker_id": f"spk{spk}",
+        "gender": "female",
+        "audio_relpath": "x",
+        "official_split": official,
+        "text": text,
+    }
 
 
 def test_kathbath_test_speakers_are_removed_from_train():
@@ -84,8 +95,18 @@ def test_kathbath_shared_sentence_kept_in_train_only():
 
 
 def _utts(n, split="test", source="kathbath"):
-    return [{"utt_id": f"{source}-{i}", "speaker_id": f"spk{i % 3}", "source": source, "lang": "hi",
-             "task": "asr", "split": split, "audio_relpath": f"a{i}"} for i in range(n)]
+    return [
+        {
+            "utt_id": f"{source}-{i}",
+            "speaker_id": f"spk{i % 3}",
+            "source": source,
+            "lang": "hi",
+            "task": "asr",
+            "split": split,
+            "audio_relpath": f"a{i}",
+        }
+        for i in range(n)
+    ]
 
 
 def test_select_utterances_caps_per_speaker_and_is_deterministic():
@@ -98,10 +119,27 @@ def test_select_utterances_caps_per_speaker_and_is_deterministic():
 def test_grid_pairs_tiers_and_reproduces_mix():
     utts = _utts(4)
     speech = {u["audio_relpath"]: (0.3 * np.sin(np.arange(SR * 2) / 7)).astype(np.float32) for u in utts}
-    noise_rows = [{"noise_id": f"n{i}", "split": "test", "status": "ok", "category": "rain",
-                   "category_group": "natural_soundscapes", "audio_relpath": f"n{i}"} for i in range(3)]
-    noise_rows.append({"noise_id": "train-only", "split": "train", "status": "ok", "category": "dog",
-                       "category_group": "animals", "audio_relpath": "nt"})
+    noise_rows = [
+        {
+            "noise_id": f"n{i}",
+            "split": "test",
+            "status": "ok",
+            "category": "rain",
+            "category_group": "natural_soundscapes",
+            "audio_relpath": f"n{i}",
+        }
+        for i in range(3)
+    ]
+    noise_rows.append(
+        {
+            "noise_id": "train-only",
+            "split": "train",
+            "status": "ok",
+            "category": "dog",
+            "category_group": "animals",
+            "audio_relpath": "nt",
+        }
+    )
     noise_audio = {n["audio_relpath"]: noise_clip(3.0) for n in noise_rows}
     grid = build_grid(utts, speech, noise_rows, noise_audio, seed=0)
     assert len(grid) == len(utts) * len(SNR_GRID)
@@ -114,14 +152,24 @@ def test_grid_pairs_tiers_and_reproduces_mix():
         g = noisy[-1]
         n = next(r for r in noise_rows if r["noise_id"] == g["noise_id"])
         clip = noise_audio[n["audio_relpath"]]
-        _, info = mix_at_snr(speech[u["audio_relpath"]], clip, g["target_snr_db"], g["seed"], g["noise_offset"])
+        _, info = mix_at_snr(
+            speech[u["audio_relpath"]], clip, g["target_snr_db"], g["seed"], g["noise_offset"]
+        )
         assert abs(info.achieved_snr_db - g["achieved_snr_db"]) < 1e-3  # replay from manifest fields
 
 
 def test_grid_records_rejected_silent_speech():
     utts = _utts(1)
     speech = {"a0": np.zeros(SR, dtype=np.float32)}
-    noise_rows = [{"noise_id": "n0", "split": "test", "status": "ok", "category": "rain",
-                   "category_group": "natural_soundscapes", "audio_relpath": "n0"}]
+    noise_rows = [
+        {
+            "noise_id": "n0",
+            "split": "test",
+            "status": "ok",
+            "category": "rain",
+            "category_group": "natural_soundscapes",
+            "audio_relpath": "n0",
+        }
+    ]
     grid = build_grid(utts, speech, noise_rows, {"n0": noise_clip(2.0)}, seed=0)
     assert all(g["status"] == "rejected" for g in grid)

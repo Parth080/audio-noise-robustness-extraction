@@ -42,13 +42,18 @@ def main() -> None:
         index = pack(raw, its, out / source, source)
         shards = sorted({r["shard"] for r in index})
         summary["sources"][source] = {
-            "clips": len(index), "per_split": dict(Counter(it["split"] for it in its)),
+            "clips": len(index),
+            "per_split": dict(Counter(it["split"] for it in its)),
             "shards": {s: hashlib.sha256((out / source / s).read_bytes()).hexdigest() for s in shards},
             "bytes": sum((out / source / s).stat().st_size for s in shards),
         }
     (out / "pack.json").write_text(json.dumps(summary, indent=2))
-    print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "shards"} for k, v in summary["sources"].items()},
-                     indent=1))
+    print(
+        json.dumps(
+            {k: {kk: vv for kk, vv in v.items() if kk != "shards"} for k, v in summary["sources"].items()},
+            indent=1,
+        )
+    )
 
 
 if __name__ == "__main__":

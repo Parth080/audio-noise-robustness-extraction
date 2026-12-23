@@ -50,8 +50,10 @@ INSTRUCTION = (
 
 
 def messages(transcript: str) -> list[dict]:
-    return [{"role": "system", "content": INSTRUCTION},
-            {"role": "user", "content": f"Transcript: {clip_transcript(transcript)}"}]
+    return [
+        {"role": "system", "content": INSTRUCTION},
+        {"role": "user", "content": f"Transcript: {clip_transcript(transcript)}"},
+    ]
 
 
 class IntentExtractor:
@@ -64,8 +66,9 @@ class IntentExtractor:
         self.model = PeftModel.from_pretrained(base, adapter).merge_and_unload().to(device).eval()
         self.device = device
 
-    def generate(self, transcripts: list[str], batch_size: int = 32,
-                 progress: Callable[[int, int], None] | None = None) -> list[str]:
+    def generate(
+        self, transcripts: list[str], batch_size: int = 32, progress: Callable[[int, int], None] | None = None
+    ) -> list[str]:
         import torch
 
         # Run each distinct prompt once, with similar lengths in the same batch.
@@ -76,12 +79,20 @@ class IntentExtractor:
         with torch.inference_mode():
             for i in range(0, len(unique), batch_size):
                 batch = unique[i : i + batch_size]
-                prompts = [tok.apply_chat_template(messages(t), add_generation_prompt=True, tokenize=False)
-                           for t in batch]
-                enc = tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(self.device)
-                ids = self.model.generate(**enc, max_new_tokens=128, do_sample=False, pad_token_id=tok.pad_token_id)
+                prompts = [
+                    tok.apply_chat_template(messages(t), add_generation_prompt=True, tokenize=False)
+                    for t in batch
+                ]
+                enc = tok(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(
+                    self.device
+                )
+                ids = self.model.generate(
+                    **enc, max_new_tokens=128, do_sample=False, pad_token_id=tok.pad_token_id
+                )
                 completions = ids[:, enc["input_ids"].shape[1] :]
-                answers.update(zip(batch, tok.batch_decode(completions, skip_special_tokens=True), strict=True))
+                answers.update(
+                    zip(batch, tok.batch_decode(completions, skip_special_tokens=True), strict=True)
+                )
                 if progress is not None:
                     progress(min(i + batch_size, len(unique)), len(unique))
         return [answers[t] for t in normalized]
@@ -91,10 +102,21 @@ def target(intent: str | None, slots: list[dict]) -> str:
     """Canonical JSON answer (schema SCHEMA_VERSION)."""
     if intent is None:
         return json.dumps({"intent": None, "slots": [], "abstain": True})
-    return json.dumps({"intent": intent, "slots": [{"type": s["type"], "value": s["value"]} for s in slots],
-                       "abstain": False}, ensure_ascii=False)
+    return json.dumps(
+        {
+            "intent": intent,
+            "slots": [{"type": s["type"], "value": s["value"]} for s in slots],
+            "abstain": False,
+        },
+        ensure_ascii=False,
+    )
 
 
 def example(transcript: str, intent: str | None, slots: list[dict], source_id: str) -> dict:
-    return {"id": source_id, "messages": messages(transcript), "target": target(intent, slots),
-            "prompt_version": PROMPT_VERSION, "schema_version": SCHEMA_VERSION}
+    return {
+        "id": source_id,
+        "messages": messages(transcript),
+        "target": target(intent, slots),
+        "prompt_version": PROMPT_VERSION,
+        "schema_version": SCHEMA_VERSION,
+    }

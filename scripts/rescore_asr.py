@@ -22,7 +22,9 @@ def main() -> None:
     print("status:", counts)
     for m in metrics:
         if m["slice"] == "tier":
-            print(f"{m['source']}/{m['lang']} {m['snr_tier']:>5}: n={m['n']} WER={m['wer']:.3f} CER={m['cer']:.3f}")
+            print(
+                f"{m['source']}/{m['lang']} {m['snr_tier']:>5}: n={m['n']} WER={m['wer']:.3f} CER={m['cer']:.3f}"
+            )
 
 
 if __name__ == "__main__":

@@ -81,8 +81,11 @@ def main() -> None:
         n["audio_relpath"] = f"esc50/{n['audio_relpath']}"
     assert_disjoint([n for n in noise if n["status"] == "ok"], ["src_file"])
 
-    noise_audio = {n["audio_relpath"]: esc50.load_noise(raw / n["audio_relpath"])[0]
-                   for n in noise if n["status"] == "ok"}
+    noise_audio = {
+        n["audio_relpath"]: esc50.load_noise(raw / n["audio_relpath"])[0]
+        for n in noise
+        if n["status"] == "ok"
+    }
     digests, grids = {}, {}
     for split in ("devel", "test"):
         cap = cfg["grid"][f"{split}_per_speaker_cap"]
@@ -95,32 +98,62 @@ def main() -> None:
     digests["utterances.jsonl"] = write_jsonl(out / "utterances.jsonl", utts)
     digests["noise.jsonl"] = write_jsonl(out / "noise.jsonl", noise)
 
-    achieved = [abs(g["achieved_snr_db"] - g["target_snr_db"]) for gs in grids.values() for g in gs
-                if g["status"] == "ok" and g["target_snr_db"] is not None]
-    sources = {name: json.loads((raw / name / "SOURCE.json").read_text()) for name in ("slurp", "kathbath", "esc50")}
+    achieved = [
+        abs(g["achieved_snr_db"] - g["target_snr_db"])
+        for gs in grids.values()
+        for g in gs
+        if g["status"] == "ok" and g["target_snr_db"] is not None
+    ]
+    sources = {
+        name: json.loads((raw / name / "SOURCE.json").read_text()) for name in ("slurp", "kathbath", "esc50")
+    }
     build = {
         "built_at": datetime.now(UTC).isoformat(),
         "command": " ".join([Path(sys.executable).name, *sys.argv]),
         "config": cfg,
-        "versions": {"preprocess": PREPROCESS_VERSION, "mix": MIX_VERSION, "snr_grid": SNR_GRID_VERSION,
-                     "snr_grid_values": SNR_GRID, "norm": NORM_VERSION, "slurp_split": slurp.SPLIT_VERSION,
-                     "kathbath_split": kathbath.SPLIT_VERSION, "noise": esc50.NOISE_VERSION,
-                     "python": platform.python_version(), "numpy": np.__version__, "platform": platform.platform()},
-        "sources": {k: {kk: vv for kk, vv in v.items() if kk not in ("files_sha256",)} for k, v in sources.items()},
+        "versions": {
+            "preprocess": PREPROCESS_VERSION,
+            "mix": MIX_VERSION,
+            "snr_grid": SNR_GRID_VERSION,
+            "snr_grid_values": SNR_GRID,
+            "norm": NORM_VERSION,
+            "slurp_split": slurp.SPLIT_VERSION,
+            "kathbath_split": kathbath.SPLIT_VERSION,
+            "noise": esc50.NOISE_VERSION,
+            "python": platform.python_version(),
+            "numpy": np.__version__,
+            "platform": platform.platform(),
+        },
+        "sources": {
+            k: {kk: vv for kk, vv in v.items() if kk not in ("files_sha256",)} for k, v in sources.items()
+        },
         "split_stats": {"slurp": s_stats, "kathbath": k_stats},
-        "utterances_per_split": {f"{s}/{sp}": n for (s, sp), n in
-                                 sorted(Counter((u["source"], u["split"]) for u in utts).items())},
-        "noise_status": {f"{sp}/{st}": n for (sp, st), n in sorted(Counter((n["split"], n["status"]) for n in noise).items())},
-        "grid": {split: {"rows": len(g), "rejected": sum(r["status"] != "ok" for r in g),
-                         "per_source": dict(Counter(r["source"] for r in g if r["snr_tier"] == "clean")),
-                         "noise_clips_used": len({r["noise_id"] for r in g if r["noise_id"]})}
-                 for split, g in grids.items()},
+        "utterances_per_split": {
+            f"{s}/{sp}": n for (s, sp), n in sorted(Counter((u["source"], u["split"]) for u in utts).items())
+        },
+        "noise_status": {
+            f"{sp}/{st}": n
+            for (sp, st), n in sorted(Counter((n["split"], n["status"]) for n in noise).items())
+        },
+        "grid": {
+            split: {
+                "rows": len(g),
+                "rejected": sum(r["status"] != "ok" for r in g),
+                "per_source": dict(Counter(r["source"] for r in g if r["snr_tier"] == "clean")),
+                "noise_clips_used": len({r["noise_id"] for r in g if r["noise_id"]}),
+            }
+            for split, g in grids.items()
+        },
         "max_abs_snr_error_db": max(achieved) if achieved else None,
         "outputs_sha256": digests,
     }
     (out / "build.json").write_text(json.dumps(build, indent=2, ensure_ascii=False))
-    print(json.dumps({k: build[k] for k in ("utterances_per_split", "noise_status", "grid", "max_abs_snr_error_db")},
-                     indent=1))
+    print(
+        json.dumps(
+            {k: build[k] for k in ("utterances_per_split", "noise_status", "grid", "max_abs_snr_error_db")},
+            indent=1,
+        )
+    )
 
 
 if __name__ == "__main__":

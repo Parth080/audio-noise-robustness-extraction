@@ -60,8 +60,11 @@ def fetch(url: str, dest: Path, parallel: int = 8, min_parallel_bytes: int = 100
         tmp.rename(dest)
         return dest
     step = -(-size // parallel)
-    parts = [(dest.with_suffix(dest.suffix + f".part{i}"), i * step, min(size, (i + 1) * step) - 1)
-             for i in range(parallel)]
+    parts = [
+        (dest.with_suffix(dest.suffix + f".part{i}"), i * step, min(size, (i + 1) * step) - 1)
+        for i in range(parallel)
+    ]
+
     def done(p: Path, start: int, end: int) -> bool:
         return p.exists() and p.stat().st_size == end - start + 1
 
@@ -126,8 +129,16 @@ def esc50() -> None:
     sha = digest(archive, "sha256")
     if not (out / f"ESC-50-{ESC50_COMMIT}").exists():
         safe_extract_zip(archive, out)
-    write_source(out, {"name": "ESC-50", "url": "https://github.com/karolpiczak/ESC-50", "commit": ESC50_COMMIT,
-                       "archive_sha256": sha, "license": "CC BY-NC 3.0 (ESC-10 subset: CC BY)"})
+    write_source(
+        out,
+        {
+            "name": "ESC-50",
+            "url": "https://github.com/karolpiczak/ESC-50",
+            "commit": ESC50_COMMIT,
+            "archive_sha256": sha,
+            "license": "CC BY-NC 3.0 (ESC-10 subset: CC BY)",
+        },
+    )
 
 
 def slurp() -> None:
@@ -136,20 +147,32 @@ def slurp() -> None:
     texts = {}
     # metadata.json maps each recording to its speaker (usrid); needed for speaker-disjoint splits.
     for name in ["train.jsonl", "devel.jsonl", "test.jsonl", "metadata.json"]:
-        p = fetch(f"https://raw.githubusercontent.com/pswietojanski/slurp/{SLURP_COMMIT}/dataset/slurp/{name}",
-                  out / name)
+        p = fetch(
+            f"https://raw.githubusercontent.com/pswietojanski/slurp/{SLURP_COMMIT}/dataset/slurp/{name}",
+            out / name,
+        )
         texts[name] = digest(p, "sha256")
-    archive = fetch(f"https://zenodo.org/api/records/{SLURP_ZENODO}/files/slurp_real.tar.gz/content",
-                    out / "slurp_real.tar.gz")
+    archive = fetch(
+        f"https://zenodo.org/api/records/{SLURP_ZENODO}/files/slurp_real.tar.gz/content",
+        out / "slurp_real.tar.gz",
+    )
     md5 = digest(archive, "md5")
     if md5 != SLURP_REAL_MD5:
         raise SystemExit(f"slurp_real.tar.gz md5 mismatch: {md5} != {SLURP_REAL_MD5}")
     if not (out / "slurp_real").exists():
         safe_extract_tar(archive, out)
-    write_source(out, {"name": "SLURP", "text_repo": "https://github.com/pswietojanski/slurp",
-                       "text_commit": SLURP_COMMIT, "text_sha256": texts,
-                       "audio": f"https://zenodo.org/records/{SLURP_ZENODO}", "audio_md5": md5,
-                       "license": "audio CC BY-NC 4.0; text annotations CC BY 4.0"})
+    write_source(
+        out,
+        {
+            "name": "SLURP",
+            "text_repo": "https://github.com/pswietojanski/slurp",
+            "text_commit": SLURP_COMMIT,
+            "text_sha256": texts,
+            "audio": f"https://zenodo.org/records/{SLURP_ZENODO}",
+            "audio_md5": md5,
+            "license": "audio CC BY-NC 4.0; text annotations CC BY 4.0",
+        },
+    )
 
 
 def kathbath(train_shards: int) -> None:
@@ -157,7 +180,9 @@ def kathbath(train_shards: int) -> None:
 
     out = RAW / "kathbath"
     out.mkdir(parents=True, exist_ok=True)
-    files = sorted(s.rfilename for s in HfApi().dataset_info("ai4bharat/Kathbath", revision=KATHBATH_REVISION).siblings)
+    files = sorted(
+        s.rfilename for s in HfApi().dataset_info("ai4bharat/Kathbath", revision=KATHBATH_REVISION).siblings
+    )
     picked = []
     for lang in ["hindi", "marathi"]:
         picked += [f for f in files if f.startswith(f"{lang}/valid-")]
@@ -165,21 +190,37 @@ def kathbath(train_shards: int) -> None:
         # shards from both ends to cover both.
         train = [f for f in files if f.startswith(f"{lang}/train-")]
         head = -(-train_shards // 2)
-        picked += train[:head] + train[len(train) - (train_shards - head):]
+        picked += train[:head] + train[len(train) - (train_shards - head) :]
     shas = {}
     for f in picked:
-        p = Path(hf_hub_download("ai4bharat/Kathbath", f, repo_type="dataset", revision=KATHBATH_REVISION,
-                                 local_dir=out))
+        p = Path(
+            hf_hub_download(
+                "ai4bharat/Kathbath", f, repo_type="dataset", revision=KATHBATH_REVISION, local_dir=out
+            )
+        )
         shas[f] = digest(p, "sha256")
         print(f"ok {f}", flush=True)
-    write_source(out, {"name": "Kathbath", "repo": "ai4bharat/Kathbath", "revision": KATHBATH_REVISION,
-                       "files_sha256": shas, "license": "CC BY 4.0"})
+    write_source(
+        out,
+        {
+            "name": "Kathbath",
+            "repo": "ai4bharat/Kathbath",
+            "revision": KATHBATH_REVISION,
+            "files_sha256": shas,
+            "license": "CC BY 4.0",
+        },
+    )
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("datasets", nargs="+", choices=["esc50", "slurp", "kathbath"])
-    ap.add_argument("--kathbath-train-shards", type=int, default=4, help="train shards per language, split between both ends (~0.5 GB each)")
+    ap.add_argument(
+        "--kathbath-train-shards",
+        type=int,
+        default=4,
+        help="train shards per language, split between both ends (~0.5 GB each)",
+    )
     args = ap.parse_args()
     for name in args.datasets:
         {"esc50": esc50, "slurp": slurp, "kathbath": lambda: kathbath(args.kathbath_train_shards)}[name]()

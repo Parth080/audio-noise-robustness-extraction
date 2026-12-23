@@ -183,8 +183,11 @@ def reference_extraction(intent: str | None, slots: list[dict], lang: str | None
     """Gold labels in the same normalized form that `parse_extraction` produces."""
     if intent is None:
         return Extraction(None, (), True)
-    return Extraction(intent.strip().lower(),
-                      tuple((s["type"].strip().lower(), normalize_text(s["value"], lang)) for s in slots), False)
+    return Extraction(
+        intent.strip().lower(),
+        tuple((s["type"].strip().lower(), normalize_text(s["value"], lang)) for s in slots),
+        False,
+    )
 
 
 def score_extractions(

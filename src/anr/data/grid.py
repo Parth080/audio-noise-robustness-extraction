@@ -58,21 +58,38 @@ def build_grid(
         for snr in SNR_GRID:
             base = {
                 "grid_id": f"{u['utt_id']}@{'clean' if snr is None else f'{snr:g}dB'}",
-                "utt_id": u["utt_id"], "split": u["split"], "source": u["source"], "lang": u["lang"],
-                "task": u["task"], "snr_tier": "clean" if snr is None else f"{snr:g}",
-                "target_snr_db": snr, "noise_id": None if snr is None else nid,
+                "utt_id": u["utt_id"],
+                "split": u["split"],
+                "source": u["source"],
+                "lang": u["lang"],
+                "task": u["task"],
+                "snr_tier": "clean" if snr is None else f"{snr:g}",
+                "target_snr_db": snr,
+                "noise_id": None if snr is None else nid,
                 "noise_category": None if snr is None else noise["category"],
                 "noise_group": None if snr is None else noise["category_group"],
-                "seed": mix_seed, "n_samples": len(x),
-                "snr_grid_version": SNR_GRID_VERSION, "grid_version": GRID_VERSION,
+                "seed": mix_seed,
+                "n_samples": len(x),
+                "snr_grid_version": SNR_GRID_VERSION,
+                "grid_version": GRID_VERSION,
             }
             try:
                 _, info = mix_at_snr(x, None if snr is None else clip, snr, mix_seed, offset)
             except RejectedInput as e:
                 rows.append({**base, "status": "rejected", "reject_reason": str(e)})
                 continue
-            rows.append({**base, "status": "ok", "reject_reason": None,
-                         "noise_offset": info.noise_offset, "noise_repeated": info.noise_repeated,
-                         "achieved_snr_db": None if info.achieved_snr_db is None else round(info.achieved_snr_db, 4),
-                         "gain": round(info.gain, 6), "mix_version": info.mix_version})
+            rows.append(
+                {
+                    **base,
+                    "status": "ok",
+                    "reject_reason": None,
+                    "noise_offset": info.noise_offset,
+                    "noise_repeated": info.noise_repeated,
+                    "achieved_snr_db": None
+                    if info.achieved_snr_db is None
+                    else round(info.achieved_snr_db, 4),
+                    "gain": round(info.gain, 6),
+                    "mix_version": info.mix_version,
+                }
+            )
     return rows

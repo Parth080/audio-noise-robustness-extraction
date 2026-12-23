@@ -43,15 +43,27 @@ def load_noise(source) -> tuple[np.ndarray | None, dict]:
     raw = to_mono(raw)
     trimmed, start, end = trim_silence(raw)
     stats = {
-        "source_sample_rate": sr, "trim_start": start, "trim_end": end,
+        "source_sample_rate": sr,
+        "trim_start": start,
+        "trim_end": end,
         "active_fraction": round(float((np.abs(trimmed) >= SILENCE_ABS).mean()), 4) if len(trimmed) else 0.0,
     }
     if len(trimmed) < MIN_SPAN_S * sr:
-        return None, {**stats, "n_samples": 0, "duration_s": round(len(trimmed) / sr, 4),
-                      "status": "rejected", "reject_reason": f"sound span < {MIN_SPAN_S}s"}
+        return None, {
+            **stats,
+            "n_samples": 0,
+            "duration_s": round(len(trimmed) / sr, 4),
+            "status": "rejected",
+            "reject_reason": f"sound span < {MIN_SPAN_S}s",
+        }
     clip = resample(trimmed, sr)
-    return clip, {**stats, "n_samples": len(clip), "duration_s": round(len(clip) / SAMPLE_RATE, 4),
-                  "status": "ok", "reject_reason": None}
+    return clip, {
+        **stats,
+        "n_samples": len(clip),
+        "duration_s": round(len(clip) / SAMPLE_RATE, 4),
+        "status": "ok",
+        "reject_reason": None,
+    }
 
 
 def find_root(raw_dir: Path) -> Path:
@@ -67,10 +79,15 @@ def load_rows(raw_dir: Path, with_audio_stats: bool = True) -> list[dict]:
     for m in csv.DictReader((root / "meta" / "esc50.csv").open()):
         fold, target = int(m["fold"]), int(m["target"])
         row = {
-            "noise_id": Path(m["filename"]).stem, "source": "esc50",
+            "noise_id": Path(m["filename"]).stem,
+            "source": "esc50",
             "audio_relpath": f"{root.name}/audio/{m['filename']}",
-            "fold": fold, "split": FOLD_SPLITS[fold], "category": m["category"],
-            "category_group": GROUPS[target // 10], "src_file": m["src_file"], "take": m["take"],
+            "fold": fold,
+            "split": FOLD_SPLITS[fold],
+            "category": m["category"],
+            "category_group": GROUPS[target // 10],
+            "src_file": m["src_file"],
+            "take": m["take"],
             "noise_version": NOISE_VERSION,
         }
         if with_audio_stats:
