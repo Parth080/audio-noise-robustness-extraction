@@ -1,27 +1,30 @@
 # Audio Noise Robustness
 
-This project measures how background noise affects Whisper large-v3-turbo in English, Hindi, and Marathi. It compares **Base**, **SFT** (supervised fine-tuning), and **DPO** (Direct Preference Optimization). A frozen text extractor measures English commands and abstention.
+How much does background noise hurt Whisper, and can fine-tuning fix it without making the system act on noise?
 
-**SFT had the lowest transcription error in all three languages at 0 dB. DPO kept English intent accuracy near 78% and increased noise-only refusal from 19.2% to 95.6% relative to SFT.**
+This repository adapts **Whisper large-v3-turbo** to background noise in **English, Hindi and Marathi** with LoRA supervised fine-tuning (**SFT**), then applies Direct Preference Optimization (**DPO**) against invented text. English transcripts feed a small **intent/slot extractor** that is allowed to say "not sure". Everything is measured on a frozen grid of 4,256 held-out utterances at five noise levels (clean, 15, 10, 5 and 0 dB SNR) plus 386 clips of pure noise.
+
+## Findings
+
+- **SFT transcribes best.** At 0 dB SNR, character error rate (CER) falls from 21.0% to 14.2% in English, 22.8% to 16.7% in Hindi and 48.2% to 25.3% in Marathi. Every language and noise level improves, including clean audio.
+- **SFT also made the system act on noise.** On pure noise, SFT Whisper produces command-like words ("repeat", "play"), so the extractor refuses only 19.2% of noise-only clips (base Whisper: 97.7%). Better transcription of speech made the pipeline more likely to act when nobody spoke.
+- **DPO changes what Whisper invents, not whether it invents.** After DPO the pipeline refuses 95.6% of noise-only clips while keeping SFT's English intent accuracy (78.1% vs 78.0% at 0 dB). But DPO Whisper still outputs text on 385 of 386 noise clips: the inventions became filler ("oh") that the extractor rejects. DPO costs 1.8 to 2.5 CER points at 0 dB in each language.
+- **Neither model learned to stay silent on noise.** The DPO training target (at least 90% empty output on development noise) was not met by any checkpoint; the best reached 3 of 394.
 
 ## Results
 
-Each model transcribed **4,256 held-out utterances** at five noise levels, giving **21,280 cases per model**. The English refusal test also used **386 noise-only clips**. At 0 dB the mixer matched the levels of active speech and added background noise.
+All numbers come from one matched comparison on Kaggle Tesla T4 GPUs: same test grid, decoding, software versions and frozen extractor. CER, intent accuracy and slot F1 are at 0 dB SNR.
 
-| Whisper checkpoint | English CER ↓ | Hindi CER ↓ | Marathi CER ↓ | English intent ↑ | English slot F1 ↑ | Noise-only refusal ↑ |
+| Whisper | English CER ↓ | Hindi CER ↓ | Marathi CER ↓ | English intent ↑ | English slot F1 ↑ | Noise-only refusal ↑ |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Base | 21.0% | 22.8% | 48.2% | 67.7% | 54.1% | **97.7%** |
 | SFT | **14.2%** | **16.7%** | **25.3%** | 78.0% | **58.7%** | 19.2% |
 | DPO | 16.0% | 19.2% | 27.8% | **78.1%** | 58.6% | 95.6% |
 
-Character error rate (CER), intent accuracy, and slot F1 in the table are measured at 0 dB. Noise-only refusal measures the English extractor's decision after transcription. Base still refused the most noise-only clips among the three models shown here. DPO retained the higher English intent accuracy of the adapted models.
-
 <details>
-<summary>Full results across the five noise levels</summary>
+<summary>All five noise levels</summary>
 
-### Transcription
-
-Cells show **CER / word error rate (WER)**. These are corpus-level rates. Insertions count as errors, so rates can exceed 100%.
+**Transcription:** CER / word error rate (WER). Corpus-level rates; insertions count as errors, so rates can exceed 100%.
 
 | Language | Model | Clean | 15 dB | 10 dB | 5 dB | 0 dB |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -35,9 +38,7 @@ Cells show **CER / word error rate (WER)**. These are corpus-level rates. Insert
 | Marathi | SFT | 14.0% / 55.4% | 16.1% / 58.4% | 17.0% / 60.8% | 19.5% / 65.1% | 25.3% / 72.0% |
 | Marathi | DPO | 15.4% / 55.8% | 17.4% / 58.4% | 19.3% / 60.3% | 21.4% / 64.1% | 27.8% / 70.5% |
 
-### English commands
-
-Cells show **intent accuracy / slot F1 / false refusal**. Each noise level has 1,856 speech examples. A false refusal occurs when the extractor abstains on an example with speech.
+**English commands:** intent accuracy / slot F1 / false refusal (abstaining on real speech). 1,856 utterances per level.
 
 | Model | Clean | 15 dB | 10 dB | 5 dB | 0 dB |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -47,72 +48,112 @@ Cells show **intent accuracy / slot F1 / false refusal**. Each noise level has 1
 
 </details>
 
-## Methodology
+Per-run predictions, metrics, plots and the full experiment reports (including failed attempts) are in the [Hugging Face artifact repository](https://huggingface.co/Parth0124/audio-noise-robustness-extraction). It is gated: request access on that page.
 
-### Data and noise
+## Method
 
-- **SLURP** supplies 1,856 English test utterances and their intent and slot labels. **Kathbath** supplies 1,200 Hindi and 1,200 Marathi test utterances. The split checks cover speakers, sentence IDs, and utterance IDs. Development and test noise come from separate ESC-50 folds, with source recordings checked for overlap.
-- Every utterance has a clean version and four noisy versions at **15, 10, 5, and 0 dB SNR**. Each noisy version reuses the same background recording and offset. The mixer measures active-speech RMS, scales the aligned noise to the target SNR, and applies a shared gain when needed to avoid clipping. Short background recordings wrap to the length of the speech.
-- The final comparisons use Tesla T4 GPUs, the same frozen test grid, the same software and scoring rules, and greedy decoding with the language supplied by the manifest. The selected DPO checkpoint ran on a separate T4 worker with the same settings.
+**Data.** SLURP supplies English voice-assistant commands with intent and slot labels (headset recordings). Kathbath supplies read Hindi and Marathi speech. Train, development and test splits are disjoint by speaker, sentence and exact text. Noise comes from ESC-50, split by fold so test noise recordings are never seen in training or model selection.
 
-### Training and model selection
+**Noise mixing** ([`src/anr/mixing.py`](src/anr/mixing.py)). Noise is scaled to an exact SNR relative to the speech's *active* level, so leading and trailing silence do not skew it. The noise segment is chosen from a seed derived from the utterance, so every run sees the identical mixture. Mixes that would clip get one shared gain on speech and noise, which keeps the SNR exact. The test grid is built once and frozen.
 
-| Stage | Method |
+**Models.**
+
+| Stage | What it does |
 | --- | --- |
-| **Base** | Whisper large-v3-turbo at the revision pinned in the source. |
-| **SFT** | LoRA on 12,000 training utterances, 70% with added noise and 30% clean. One epoch, 750 optimizer steps, and approximately 13.9 million trainable parameters. |
-| **DPO** | Starts from SFT. Preferences reward correct transcripts over mistakes or silence on speech, and silence over invented words on noise-only clips. The selected run used 1,957 pairs, including 500 noise-only pairs, over 245 optimizer steps. |
-| **English extractor** | A Qwen2.5-1.5B-Instruct LoRA adapter trained on 7,836 distinct English command transcripts and 1,173 abstention examples. Its weights and transcript normalization are fixed across the ASR comparisons. |
+| Base | Whisper large-v3-turbo at a pinned revision, greedy decoding, language given. |
+| SFT | LoRA (r=16, 13.9M trainable parameters) on 12,000 training clips, 70% mixed with noise at 0 to 15 dB. One epoch on a T4 with fp16 frozen weights and gradient checkpointing. |
+| DPO | Starts from SFT with SFT as the frozen reference. Preference pairs favour the correct transcript over Whisper's own mistakes, speech over silence on real speech, and silence over invented words on noise-only clips. 1,957 pairs, 245 steps; checkpoint chosen on development data only. |
+| Extractor | Qwen2.5-1.5B-Instruct with LoRA, trained on gold SLURP transcripts plus "abstain" examples from noise-only transcripts. Outputs JSON: intent, slots, abstain. Frozen for every comparison. |
 
-DPO checkpoint selection used 40 development utterances per language across the five noise levels and 394 development noise-only clips. The intended rule selected the lowest character error among checkpoints with at least 90% text-free output on noise. Every checkpoint missed the noise threshold, so the fallback selected the highest text-free rate and used character error to break ties. The held-out test followed selection.
+**Scoring** ([`src/anr/metrics.py`](src/anr/metrics.py)). Corpus CER and WER from edit counts. English uses Whisper's English text normalizer, so "five am" and "5 am" match. Hindi and Marathi keep Unicode combining marks and normalise case, punctuation and whitespace. Intent accuracy counts a refusal on speech as wrong. Slot F1 is micro-averaged over (type, value) pairs after the same normalisation.
 
-### Scoring
+**What changed the design.** The first extractor learned to refuse based on punctuation rather than content (40% false refusals on punctuated commands), so transcripts are now normalised before the extractor sees them. The first DPO run (two epochs, more noise pairs) reached 99.5% noise refusal but raised English CER at 0 dB to 24.8% through repetition loops, so it was replaced by a shorter run with checkpoint selection on development data.
 
-CER and WER are edit counts divided by the total reference characters and words. English uses Whisper's text normalization. Hindi and Marathi preserve Unicode combining marks and normalize case, punctuation, and whitespace. English intent accuracy counts refusals on speech as errors. Slot F1 pools slot matches across examples after normalizing values. Noise-only refusal counts abstentions on clips with no speech.
+## Repository layout
 
-## Experiments that changed the design
+```
+src/anr/            library: audio loading, noise mixing, metrics, Whisper and extractor wrappers, long-audio CLI
+src/anr/data/       corpus loaders, speaker-disjoint splits, frozen evaluation grid, packed-audio store
+scripts/            command-line entry points: data, training, evaluation, plots
+configs/            data and training configurations (every run records the config hash it used)
+kaggle/             thin runners that execute the scripts on Kaggle T4 GPUs with checkpoint sync to Hugging Face
+tests/              unit tests (no GPU or network needed)
+```
 
-1. **Language feasibility.** A clean-speech FLEURS check used 100 utterances per language before adaptation. Hindi and Marathi baseline CER was 15.3% and 26.1% on that check. The multilingual noise benchmark then used separate Kathbath speech for these languages.
-2. **Transcription and command reliability diverged.** SFT cut English CER at 0 dB from 21.0% to 14.2%. On pure noise it often produced command-like words such as “repeat” and “play,” and the extractor refused only 74 of 386 clips.
-3. **An earlier preference-tuning experiment traded speech accuracy for refusal.** The English pipeline refused 384 of 386 noise-only clips (99.5%), while English CER at 0 dB rose to 24.8%. The selected DPO checkpoint brought that CER down to 16.0% and refused 369 of 386 noise-only clips (95.6%). That trade-off is why it represents DPO in the final lineup.
-4. **The extractor initially learned a formatting shortcut.** It saw clean command transcripts with little punctuation and noise transcripts with punctuation. In a 400-command diagnostic, false refusals fell from 40.0% to 0.8% when the same transcripts were reformatted. We retrained after applying the same normalization to both transcript types and froze that extractor for the final tests. With reference transcripts, it reached 89.9% intent accuracy and 79.0% slot F1 in a separate control.
-5. **DPO still transcribed background noise.** The selected checkpoint returned text-free output on only 3 of 394 development noise clips and 1 of 386 held-out noise clips. Its most common noise-only output was “oh.” The extractor rejected most of this filler, and 17 noise clips still produced an accepted extraction.
+## Quick start
 
-## Scope
-
-The test grid uses short commands, read speech, and controlled mixtures. Severity is measured by SNR. These experiments do not establish how the pipeline behaves with overlapping speakers, music with lyrics, or long real-world recordings. Intent and slot results cover English only.
-
-## Try it locally
-
-Install the dependencies, run the checks, and transcribe a recording with the public Whisper base model. Set the spoken language to `en`, `hi`, or `mr`.
+Requires Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv sync --all-extras
 uv run pytest
-uv run anr-transcribe recording.wav --lang en
 ```
 
-The CLI processes longer files in overlapping windows and reports chunk timing and memory use. The project also checked the CLI on a 36.1-second composite recording, processing it in three windows. See [inference code](src/anr/inference.py) and the [smoke benchmark](scripts/benchmark_inference.py).
+Transcribe a recording with base Whisper large-v3-turbo (downloads the public model on first use; runs on CUDA, Apple MPS or CPU):
+
+```sh
+uv run anr-transcribe recording.wav --lang en      # en, hi or mr
+```
+
+Long files are processed in overlapping windows; the CLI reports per-chunk latency and peak memory. With access to the artifact repository you can add the trained adapters:
+
+```sh
+hf download Parth0124/audio-noise-robustness-extraction \
+  --include "adapters/dpo-v2-whisper-20261221T135305Z/adapter/*" \
+  --include "adapters/slu-qwen15-v2-20261220T213649Z/adapter/*" \
+  --local-dir artifacts/hf
+uv run anr-transcribe recording.wav --lang en \
+  --adapter artifacts/hf/adapters/dpo-v2-whisper-20261221T135305Z/adapter \
+  --extractor artifacts/hf/adapters/slu-qwen15-v2-20261220T213649Z/adapter
+```
+
+The SFT adapter is `adapters/lora-mix-20261220T153615Z/adapter` in the same repository.
 
 ## Reproduce the experiments
 
-| Component | Location |
-| --- | --- |
-| Frozen splits and noise mixing | [Data config](configs/data.yaml), [manifest builder](scripts/build_manifests.py), [mixer](src/anr/mixing.py) |
-| SFT | [Training config](configs/train_asr.yaml), [trainer](scripts/train_asr.py) |
-| DPO | [Training config](configs/train_dpo_v2.yaml), [pair builder](scripts/build_dpo_pairs.py), [trainer](scripts/train_dpo.py), [checkpoint selection](scripts/select_dpo_checkpoint.py) |
-| English extractor | [Training config](configs/train_slu.yaml), [prompt and normalization](src/anr/slu.py) |
-| Evaluation | [ASR](scripts/eval_asr.py), [English commands](scripts/eval_slu.py), [Kaggle runner](kaggle/eval_pipeline/eval_pipeline.py) |
-
-With access to the private artifact repository, fetch the frozen manifests and packed audio and replay the baseline grid.
+**1. Data.** Either fetch the frozen manifests and packed audio (needs access to the artifact repository and `HF_TOKEN` set):
 
 ```sh
-uv run hf auth login
 uv run python scripts/fetch_data.py --audio
-uv run python scripts/eval_asr.py \
-  --grid data/manifests/grid_test.jsonl \
-  --audio data/audio \
-  --run-name base --batch-size 32
 ```
 
-The [private Hugging Face artifact repository](https://huggingface.co/Parth0124/audio-noise-robustness-extraction) holds the adapters, source audio, and detailed run records. Generated files remain local under `artifacts/` and `data/`.
+or rebuild them from the public sources. ESC-50 and SLURP download directly. Kathbath is gated on Hugging Face: accept its terms and set `HF_TOKEN`. Plan for about 15 GB of downloads and packed audio (keep about 30 GB free while archives are extracted).
+
+```sh
+uv run python scripts/download_data.py esc50 slurp kathbath --kathbath-train-shards 4
+uv run python scripts/build_manifests.py --config configs/data.yaml
+uv run python scripts/pack_audio.py --out .   # writes data/audio, like fetch_data.py
+```
+
+**2. Train and evaluate.** Each script documents its inputs in `--help`.
+
+| Step | Entry point | Config |
+| --- | --- | --- |
+| Evaluate Whisper on the SNR grid | [`scripts/eval_asr.py`](scripts/eval_asr.py) | |
+| SFT | [`scripts/train_asr.py`](scripts/train_asr.py) | [`configs/train_asr.yaml`](configs/train_asr.yaml) |
+| Extractor | [`scripts/build_slu_data.py`](scripts/build_slu_data.py), [`scripts/train_slu.py`](scripts/train_slu.py) | [`configs/train_slu.yaml`](configs/train_slu.yaml) |
+| DPO | [`scripts/make_dpo_candidates.py`](scripts/make_dpo_candidates.py), [`scripts/build_dpo_pairs.py`](scripts/build_dpo_pairs.py), [`scripts/train_dpo.py`](scripts/train_dpo.py), [`scripts/select_dpo_checkpoint.py`](scripts/select_dpo_checkpoint.py) | [`configs/train_dpo_v2.yaml`](configs/train_dpo_v2.yaml) |
+| Evaluate the extractor | [`scripts/transcribe_noise.py`](scripts/transcribe_noise.py), [`scripts/eval_slu.py`](scripts/eval_slu.py) | |
+| Plots and summaries | [`scripts/plot_results.py`](scripts/plot_results.py), [`scripts/summarize_runs.py`](scripts/summarize_runs.py) | |
+
+For example, the base-model evaluation:
+
+```sh
+uv run python scripts/eval_asr.py --grid data/manifests/grid_test.jsonl --audio data/audio --run-name base
+```
+
+Training fits a single 16 GB T4. Every run writes a `run.json` recording its command, config or input hashes, code commit and software versions, and the trainers resume exactly after interruption: a resumed run reproduces an uninterrupted run's losses step for step. The [`kaggle/`](kaggle) runners are how the reported runs were executed. They need your own Kaggle account and a private Kaggle dataset holding a Hugging Face token; see [`kaggle/common.py`](kaggle/common.py).
+
+Comparisons are only valid on one device type: the same model gives slightly different greedy transcripts on Apple MPS and on a T4, so every number above comes from T4 runs.
+
+## Scope and limitations
+
+- Short commands (SLURP) and read speech (Kathbath) with controlled, synthetic mixtures. No overlapping speakers, music with lyrics or long real-world recordings.
+- Intent and slot extraction is English only; there is no labelled Hindi or Marathi command data.
+- "Noise-only" is one definition of insufficient evidence. Heavily masked speech is not labelled as unintelligible.
+- One training run per configuration; no variance across seeds.
+- The extractor decodes without sampling, but the pinned Qwen2.5 revision's `generation_config.json` adds a repetition penalty of 1.1. It is identical in every comparison, but it slightly discourages copying transcript words into slot values, so absolute slot F1 may be understated.
+
+## License
+
+Code: [MIT](LICENSE). The trained adapters are released for non-commercial use only (CC BY-NC 4.0), because SLURP audio and ESC-50 are licensed for non-commercial use. Datasets and base models keep their own terms: [SLURP](https://github.com/pswietojanski/slurp), [Kathbath](https://huggingface.co/datasets/ai4bharat/Kathbath), [ESC-50](https://github.com/karolpiczak/ESC-50), [Whisper](https://github.com/openai/whisper/blob/main/LICENSE), [Qwen2.5](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct).

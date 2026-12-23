@@ -2,6 +2,9 @@
 name = "audio-noise-robustness"
 version = "0.1.0"
 description = "Noise-robust Whisper transcription and English command extraction with LoRA and DPO"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.0",
@@ -14,12 +17,19 @@ dependencies = [
 eval = ["jiwer>=4.0"]
 model = [
     "torch>=2.5",
-    "transformers>=4.50",
+    "transformers>=5.27",  # tested with 5.27; the generation and PEFT calls changed across 4.x/5.x
     "accelerate>=1.0",
-    "peft>=0.14",
+    "peft>=0.22",
     "huggingface_hub>=0.30",
     "pyarrow>=18",
 ]
+
+# Only for the one-off analysis scripts: scripts/plot_results.py and scripts/feasibility_indic.py.
+analysis = ["matplotlib>=3.8", "librosa>=0.10"]
+
+[project.urls]
+Repository = "https://github.com/Parth080/audio-noise-robustness-extraction"
+Artifacts = "https://huggingface.co/Parth0124/audio-noise-robustness-extraction"
 
 [project.scripts]
 anr-transcribe = "anr.inference:main"
@@ -39,6 +49,23 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order
+    "UP",           # modern syntax
+    "B",            # likely bugs
+    "SIM", "C4", "PIE", "RET",  # simpler code
+    "N",            # naming
+    "PTH",          # pathlib over os.path
+    "PLE", "PLW",   # pylint errors and warnings
+    "RUF",
+]
+ignore = [
+    "PLW2901",  # rebinding a loop variable is used deliberately for normalisation
+]
 
 [tool.ruff.lint.per-file-ignores]
 # Kaggle notebook scripts get kaggle/common.py prepended at push time, so its names look undefined here.

@@ -1,7 +1,7 @@
 # Extractor (Job 2): Qwen2.5-1.5B-Instruct + LoRA on SLURP gold transcripts (7,836 unique
 # train sentences) and noise-only abstain examples (1,172 + empty).
 # v2 (prompt slu-prompt-v2): transcripts are lowercased and punctuation-stripped before prompting;
-# v1 learned a formatting shortcut. The private artifact repository documents this in docs/FAILURE_MODES.md.
+# v1 learned a formatting shortcut (see docs/FAILURE_MODES.md). Hyperparameters unchanged.
 run_name: slu-qwen15-v2
 seed: 0
 model: Qwen/Qwen2.5-1.5B-Instruct
