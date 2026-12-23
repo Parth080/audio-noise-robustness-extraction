@@ -7,7 +7,11 @@
 - Labels follow Whisper's decoder format:
     <|startoftranscript|><|lang|><|transcribe|><|notimestamps|> text <|endoftext|>
   The model sees the full sequence as decoder input (shifted right); only the text
-  tokens and <|endoftext|> are supervised. The 4 prompt tokens are masked with -100.
+  tokens and <|endoftext|> are supervised. The targets that are still prompt tokens
+  (lang, task, notimestamps) are masked with -100.
+- Batches group transcripts of similar length; the batch order is shuffled per epoch.
+
+Used by scripts/train_asr.py (SFT) and, for labels and collation, scripts/train_dpo.py.
 """
 
 from __future__ import annotations
@@ -20,18 +24,23 @@ import torch
 from anr.asr import LANG_NAMES
 from anr.mixing import derive_seed, mix_at_snr, pick_offset
 
-IGNORE = -100
+IGNORE = -100  # label value skipped by the cross-entropy loss
 N_PROMPT = 4  # sot, language, task, notimestamps
 
 
 @dataclass(frozen=True)
 class MixPolicy:
+    """How training examples are corrupted: clean probability, SNR choices and base seed."""
+
     p_clean: float = 0.3
     snr_choices: tuple[float, ...] = (0.0, 5.0, 10.0, 15.0)
     seed: int = 0
 
     def draw(self, epoch: int, utt_id: str, noise_ids: list[str]) -> tuple[float | None, str | None, int]:
-        """(snr or None for clean, noise id, mix seed) for one example in one epoch."""
+        """(snr or None for clean, noise id, mix seed) for one example in one epoch.
+
+        Clean examples return (None, None, 0).
+        """
         rng = np.random.default_rng(derive_seed(self.seed, "train-mix", str(epoch), utt_id))
         if rng.random() < self.p_clean:
             return None, None, 0
@@ -41,8 +50,11 @@ class MixPolicy:
 
 
 def make_example(audio: np.ndarray, noise: np.ndarray | None, snr: float | None, mix_seed: int) -> np.ndarray:
+    """Training audio for one draw of `MixPolicy.draw`: the clean clip, or a seeded noisy mix."""
     if snr is None:
         return audio
+    if noise is None:
+        raise ValueError("a noise clip is required when snr is set")
     offset = pick_offset(len(noise), len(audio), mix_seed)
     mixed, _ = mix_at_snr(audio, noise, snr, mix_seed, offset)
     return mixed
@@ -71,9 +83,9 @@ def collate(
     dec = torch.full((len(label_ids), width), pad_id, dtype=torch.long)
     lab = torch.full((len(label_ids), width), IGNORE, dtype=torch.long)
     for i, ids in enumerate(label_ids):
-        t = torch.tensor(ids, dtype=torch.long)
-        dec[i, : len(ids) - 1] = t[:-1]
-        lab[i, : len(ids) - 1] = t[1:]
+        seq = torch.tensor(ids, dtype=torch.long)
+        dec[i, : len(ids) - 1] = seq[:-1]
+        lab[i, : len(ids) - 1] = seq[1:]
         lab[i, : N_PROMPT - 1] = IGNORE  # targets for lang/task/notimestamps are given, not learned
     return {"input_features": torch.from_numpy(np.stack(features)), "decoder_input_ids": dec, "labels": lab}
 
@@ -87,7 +99,11 @@ def length_buckets(items: list[dict], batch_size: int, rng: np.random.Generator)
 
 
 def select_train(utts: list[dict], caps: dict, seed: int) -> list[dict]:
-    """Seeded subset of train-split utterances: `caps[source]` per source, split evenly over languages."""
+    """Seeded subset of train-split utterances: `caps[source]` per source, split evenly over languages.
+
+    Each language gets `cap // n_languages` utterances (the remainder is dropped), chosen by a
+    per-utterance hash so the subset does not depend on input order. Sorted by utt_id.
+    """
     out = []
     for source, cap in caps.items():
         pool = [u for u in utts if u["split"] == "train" and u["source"] == source]

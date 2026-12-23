@@ -1,4 +1,8 @@
-"""Aggregate per-example ASR predictions into corpus metrics (shared by eval and rescore)."""
+"""Aggregate per-example ASR predictions into corpus metrics (shared by eval and rescore).
+
+Each prediction is a dict with keys status, source, lang, snr_tier, noise_group, ref, hyp
+(one line of a run's predictions.jsonl). Only rows with status "ok" are scored.
+"""
 
 from __future__ import annotations
 
@@ -11,7 +15,7 @@ from anr.metrics import METRICS_VERSION, NORM_VERSION, char_edits, normalize_tex
 
 
 def aggregate(preds: list[dict]) -> list[dict]:
-    """Corpus WER/CER per (source, lang, SNR tier), overall and per noise group."""
+    """Corpus WER/CER per (source, lang, SNR tier), overall and per noise group, in sorted order."""
     groups: dict[tuple, list[dict]] = defaultdict(list)
     for p in preds:
         if p["status"] != "ok":
@@ -50,9 +54,11 @@ def aggregate(preds: list[dict]) -> list[dict]:
 
 
 def write_metrics(preds: list[dict], out: Path, run_id: str) -> tuple[list[dict], dict]:
-    """Write metrics.csv and metrics.json for a run directory."""
+    """Write metrics.csv and metrics.json for a run directory. Returns (slices, status counts)."""
     metrics = aggregate(preds)
-    with (out / "metrics.csv").open("w", newline="") as f:
+    if not metrics:
+        raise ValueError("no predictions with status 'ok' to score")
+    with (out / "metrics.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=list(metrics[0]))
         w.writeheader()
         w.writerows(metrics)
@@ -68,6 +74,7 @@ def write_metrics(preds: list[dict], out: Path, run_id: str) -> tuple[list[dict]
             },
             indent=2,
             ensure_ascii=False,
-        )
+        ),
+        encoding="utf-8",
     )
     return metrics, status_counts

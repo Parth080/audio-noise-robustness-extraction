@@ -1,3 +1,5 @@
+"""SNR mixing: achieved SNR, determinism, noise alignment, clipping and rejection."""
+
 import numpy as np
 import pytest
 
@@ -8,8 +10,10 @@ from anr.mixing import (
     SNR_GRID,
     RejectedInput,
     active_mask,
+    align_noise,
     derive_seed,
     mix_at_snr,
+    pick_offset,
     rms,
 )
 
@@ -74,6 +78,14 @@ def test_noise_shorter_than_speech_is_repeated():
     mix, info = mix_at_snr(speech, noise, 10.0, seed=3)
     assert info.noise_repeated and len(mix) == len(speech)
     assert abs(measured_snr(speech, mix, info.gain) - 10.0) < 0.05
+
+
+def test_long_noise_segment_never_wraps():
+    noise = np.arange(1000, dtype=np.float32)
+    for seed in range(200):
+        offset = pick_offset(len(noise), 600, seed)
+        segment, repeated = align_noise(noise, 600, offset)
+        assert not repeated and np.array_equal(segment, noise[offset : offset + 600])
 
 
 def test_clipping_applies_one_gain_and_keeps_snr():

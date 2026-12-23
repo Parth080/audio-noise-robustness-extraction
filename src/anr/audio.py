@@ -29,6 +29,7 @@ def to_mono(audio: np.ndarray) -> np.ndarray:
 
 
 def resample(audio: np.ndarray, orig_sr: int, target_sr: int = SAMPLE_RATE) -> np.ndarray:
+    """Resample with soxr "HQ" quality; returns float32 (no copy when the rate already matches)."""
     if orig_sr == target_sr:
         return audio.astype(np.float32, copy=False)
     return soxr.resample(audio, orig_sr, target_sr, quality="HQ").astype(np.float32)
@@ -48,7 +49,7 @@ def load_audio(path: str | Path) -> np.ndarray:
 def file_digest(path: str | Path, n_hex: int = 16) -> str:
     """Short SHA-256 of a file's bytes, used in manifests and cache keys."""
     h = hashlib.sha256()
-    with open(path, "rb") as f:
+    with Path(path).open("rb") as f:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()[:n_hex]

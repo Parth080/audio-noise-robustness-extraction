@@ -1,15 +1,16 @@
-"""Check that two manifest builds (e.g. Mac vs Kaggle) agree.
+"""Check that two manifest builds (e.g. from two machines) agree.
 
 Usage:
   python scripts/compare_manifests.py data/manifests other/manifests
 
 Ids, splits, labels, noise choices, offsets and seeds must match exactly. Values that
 come from floating-point audio math may differ slightly across platforms and are
-compared with a tolerance. Exits non-zero on any mismatch.
+compared with a tolerance. Prints up to 20 mismatches and exits non-zero on any.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -24,10 +25,13 @@ KEYS = {
 
 
 def load(path: Path, key: str) -> dict[str, dict]:
-    return {r[key]: r for r in map(json.loads, path.open(encoding="utf-8"))}
+    """Rows of a JSONL manifest keyed by `key`."""
+    with path.open(encoding="utf-8") as f:
+        return {r[key]: r for r in map(json.loads, f)}
 
 
 def compare(a_dir: Path, b_dir: Path) -> list[str]:
+    """Return one message per mismatch between the manifests in `a_dir` and `b_dir`."""
     problems = []
     for name, key in KEYS.items():
         a, b = load(a_dir / name, key), load(b_dir / name, key)
@@ -53,7 +57,11 @@ def compare(a_dir: Path, b_dir: Path) -> list[str]:
 
 
 def main() -> None:
-    problems = compare(Path(sys.argv[1]), Path(sys.argv[2]))
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("a_dir", type=Path, help="first manifest directory (A)")
+    ap.add_argument("b_dir", type=Path, help="second manifest directory (B)")
+    args = ap.parse_args()
+    problems = compare(args.a_dir, args.b_dir)
     for p in problems[:20]:
         print("MISMATCH", p)
     print("OK: manifests agree" if not problems else f"FAILED: {len(problems)} mismatches")

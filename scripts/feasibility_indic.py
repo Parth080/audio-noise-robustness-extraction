@@ -1,10 +1,18 @@
 """Clean-speech feasibility check: Whisper on Indian languages (FLEURS test split).
 
-Measures corpus WER and CER on clean read speech per language, so we can decide
-which languages are worth including in the noise-robustness study.
+A one-off pre-study, kept for provenance: it measures corpus WER and CER of the base model
+on clean read speech per language, which informed the choice of Hindi and Marathi for the
+noise-robustness study. It does not use the manifests (FLEURS, not Kathbath); its
+normalizer gives the same result as `anr.metrics.normalize_text` for non-English text.
+
+Downloads one FLEURS test parquet per language from the Hugging Face Hub (google/fleurs)
+and the model; HF_TOKEN is used if set. Needs the `model`, `eval` and `analysis` extras.
 
 Usage:
   python scripts/feasibility_indic.py --langs hi mr kn --n 100 --out artifacts/feasibility
+
+Writes <out>/feas-<UTC time>/run.json (settings, revisions, per-language summary) and
+<lang>.jsonl (per-utterance references, hypotheses and diagnostics).
 """
 
 from __future__ import annotations
@@ -33,7 +41,7 @@ from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 DATASET = "google/fleurs"
 SAMPLE_RATE = 16_000
 
-# FLEURS config -> (Whisper language code, Unicode script name used in char names)
+# Short code -> (FLEURS config, Whisper language, prefix of the script's Unicode character names)
 LANGS = {
     "hi": ("hi_in", "hindi", "DEVANAGARI"),
     "mr": ("mr_in", "marathi", "DEVANAGARI"),
@@ -77,7 +85,8 @@ def max_repeat_run(text: str) -> int:
     return best
 
 
-def load_samples(config: str, n: int, revision: str):
+def load_samples(config: str, n: int, revision: str) -> tuple[list[dict], str]:
+    """First `n` sentences (one recording each) of a FLEURS test split; returns (samples, parquet path)."""
     path = hf_hub_download(
         DATASET,
         f"parquet-data/{config}/test-00000-of-00001.parquet",
@@ -102,13 +111,20 @@ def load_samples(config: str, n: int, revision: str):
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--langs", nargs="+", default=list(LANGS))
-    ap.add_argument("--n", type=int, default=100)
-    ap.add_argument("--model", default="openai/whisper-large-v3-turbo")
-    ap.add_argument("--batch-size", type=int, default=8)
-    ap.add_argument("--dtype", choices=["float16", "float32"], default="float16")
-    ap.add_argument("--out", default="artifacts/feasibility")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument(
+        "--langs", nargs="+", choices=list(LANGS), default=list(LANGS), help="language codes (default: all)"
+    )
+    ap.add_argument("--n", type=int, default=100, help="sentences per language (default: 100)")
+    ap.add_argument("--model", default="openai/whisper-large-v3-turbo", help="Whisper model id on the Hub")
+    ap.add_argument("--batch-size", type=int, default=8, help="clips per generate() call (default: 8)")
+    ap.add_argument(
+        "--dtype",
+        choices=["float16", "float32"],
+        default="float16",
+        help="model dtype on GPU/MPS; CPU always uses float32 (default: float16)",
+    )
+    ap.add_argument("--out", default="artifacts/feasibility", help="parent directory for the run folder")
     args = ap.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
@@ -152,7 +168,7 @@ def main() -> None:
         "started_at": datetime.now(UTC).isoformat(),
         "langs": {},
     }
-    (out_dir / "run.json").write_text(json.dumps(run, indent=2))
+    (out_dir / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
 
     for code in args.langs:
         config, whisper_lang, script = LANGS[code]
@@ -186,8 +202,8 @@ def main() -> None:
         ref_words = sum(len(r.split()) for r in refs_n)
         ref_chars = sum(len(r) for r in refs_n)
 
-        with (out_dir / f"{code}.jsonl").open("w") as f:
-            for s, h, rn, hn in zip(samples, hyps, refs_n, hyps_n):
+        with (out_dir / f"{code}.jsonl").open("w", encoding="utf-8") as f:
+            for s, h, rn, hn in zip(samples, hyps, refs_n, hyps_n, strict=True):
                 f.write(
                     json.dumps(
                         {
@@ -226,17 +242,18 @@ def main() -> None:
             "infer_s": round(infer_s, 1),
             "rtf": round(infer_s / audio_s, 4),
         }
-        (out_dir / "run.json").write_text(json.dumps(run, indent=2))
-        L = run["langs"][code]
+        (out_dir / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
+        summary = run["langs"][code]
         print(
-            f"{code}: n={L['n']} WER={L['wer']:.1%} CER={L['cer']:.1%} "
-            f"script={L['mean_script_fraction']} repeats={L['n_repeat_run_ge_4']} rtf={L['rtf']}",
+            f"{code}: n={summary['n']} WER={summary['wer']:.1%} CER={summary['cer']:.1%} "
+            f"script={summary['mean_script_fraction']} repeats={summary['n_repeat_run_ge_4']} "
+            f"rtf={summary['rtf']}",
             flush=True,
         )
 
     run["status"] = "complete"
     run["finished_at"] = datetime.now(UTC).isoformat()
-    (out_dir / "run.json").write_text(json.dumps(run, indent=2))
+    (out_dir / "run.json").write_text(json.dumps(run, indent=2), encoding="utf-8")
     print(f"done: {out_dir}")
 
 

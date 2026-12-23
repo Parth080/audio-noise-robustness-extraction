@@ -1,7 +1,9 @@
-# Data manifests: frozen inputs for every experiment. Changing anything here
-# changes the manifests, so bump the relevant version in src/anr and rebuild.
+# Data manifests: frozen inputs for every experiment, read by scripts/build_manifests.py.
+# Changing any value changes the manifests, so bump the relevant version in src/anr and rebuild.
 seed: 0
+# Where scripts/download_data.py puts the raw corpora (slurp/, kathbath/, esc50/).
 raw_dir: artifacts/data/raw
+# Where the manifests and build.json are written.
 out_dir: data/manifests
 
 grid:

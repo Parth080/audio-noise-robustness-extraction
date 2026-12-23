@@ -1,3 +1,5 @@
+"""Extractor prompt construction, transcript clipping and target format."""
+
 import json
 
 from anr.metrics import parse_extraction

@@ -1,9 +1,15 @@
-# Compare all Whisper variants on one T4 with identical decoding and a frozen extractor.
+# Kaggle end-to-end comparison (GPU): evaluate every Whisper variant on one T4 with identical decoding,
+# then score the same frozen extractor on each variant's transcripts. For each model it runs
+# scripts/eval_asr.py (full test grid), scripts/transcribe_noise.py (noise-only test clips) and
+# scripts/eval_slu.py, and uploads the three results to HF runs/pipeline-t4-<commit>-<model>/.
+# Models already uploaded for this commit are skipped, so a rerun continues where the last one stopped.
+# After the fixed models it waits up to an hour for the validation-selected DPO v2 adapter to appear on HF.
+# kaggle/common.py is prepended to this file by kaggle/push_kernel.sh; see its docstring.
 import json
 import time
 
 load_hf_token()
-sha = setup_code(["transformers==5.27.1", "peft==0.22.0", "accelerate==1.16.0", "soxr", "jiwer", "pyyaml"])
+sha = setup_code([*PINNED_MODEL_LIBS, "soxr", "jiwer", "pyyaml"])
 
 from huggingface_hub import HfApi, snapshot_download
 
@@ -14,7 +20,12 @@ models = {
     "lora": "adapters/lora-mix-20261220T153615Z/adapter",
     "dpo-v1": "adapters/dpo-whisper-20261221T065756Z/adapter",
 }
+# Expected result sizes: every row of the English, Hindi and Marathi test grid decodes, and the extractor
+# sees 9280 English command transcripts plus 386 noise-only clips.
+N_GRID_ROWS = 21280
+SLU_COUNTS = (9280, 386)
 paths = [f"{path}/*" for path in (*models.values(), extractor) if path]
+# Pin one HF revision so all models read the same data and adapters even if the repo changes meanwhile.
 source_revision = api.model_info(HF_REPO).sha
 data = Path(
     snapshot_download(
@@ -29,7 +40,8 @@ audio = data / "data/audio"
 outputs = Path("/tmp/comparison")
 
 
-def evaluate(label, adapter, adapter_revision):
+def evaluate(label: str, adapter: str | None, adapter_revision: str) -> None:
+    """Run ASR, noise-only transcription and extraction for one Whisper variant and upload the results."""
     run_id = f"pipeline-t4-{sha[:7]}-{label}"
     if api.file_exists(HF_REPO, f"runs/{run_id}/run.json"):
         print(f"{run_id} already uploaded", flush=True)
@@ -59,8 +71,8 @@ def evaluate(label, adapter, adapter_revision):
         ],
         f"{run_id}-asr.log",
     )
-    metrics = json.loads((out / "asr/metrics.json").read_text())
-    if metrics["status_counts"] != {"ok": 21280}:
+    metrics = json.loads((out / "asr/metrics.json").read_text(encoding="utf-8"))
+    if metrics["status_counts"] != {"ok": N_GRID_ROWS}:
         raise ValueError(f"{run_id}: incomplete ASR test grid: {metrics['status_counts']}")
     noise = out / "noise.jsonl"
     run(
@@ -102,9 +114,10 @@ def evaluate(label, adapter, adapter_revision):
         ],
         f"{run_id}-slu.log",
     )
+    # eval_slu.py appends a timestamp to the run name; use a fixed name in the uploaded layout.
     next(out.glob("slu-*/run.json")).parent.rename(out / "slu")
-    slu_metrics = json.loads((out / "slu/metrics.json").read_text())["slices"]["all"]
-    if (slu_metrics["n_intelligible"], slu_metrics["n_unintelligible"]) != (9280, 386):
+    slu_metrics = json.loads((out / "slu/metrics.json").read_text(encoding="utf-8"))["slices"]["all"]
+    if (slu_metrics["n_intelligible"], slu_metrics["n_unintelligible"]) != SLU_COUNTS:
         raise ValueError(f"{run_id}: unexpected speech or noise-only sample count")
     metadata = {
         "run_id": run_id,
@@ -119,7 +132,7 @@ def evaluate(label, adapter, adapter_revision):
         "asr": "asr",
         "slu": "slu",
     }
-    (out / "run.json").write_text(json.dumps(metadata, indent=2) + "\n")
+    (out / "run.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     api.upload_folder(
         repo_id=HF_REPO,
         folder_path=out,
@@ -132,6 +145,7 @@ def evaluate(label, adapter, adapter_revision):
 for label, adapter in models.items():
     evaluate(label, adapter, source_revision)
 
+# DPO v2 trains in a separate kernel; its run uploads validation.json once a checkpoint has been selected.
 for _ in range(60):
     info = api.model_info(HF_REPO)
     validated = sorted(

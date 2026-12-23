@@ -1,3 +1,5 @@
+"""Packing audio into parquet shards and reading it back bit-exactly."""
+
 import hashlib
 
 import numpy as np
@@ -112,3 +114,10 @@ def test_packed_noise_matches_file_trimming(raw, tmp_path):
     got = PackedStore(tmp_path / "packed").load_noise_many(["n0"])["n0"]
     want, _ = load_noise(root / "esc50" / "n.wav")
     assert np.array_equal(got, want)
+
+
+def test_packed_store_reports_unknown_ids(raw, tmp_path):
+    root, items = raw
+    pack(root, items, tmp_path / "packed", "all")
+    with pytest.raises(KeyError, match="not in packed audio"):
+        PackedStore(tmp_path / "packed").load_many(["s0", "missing"])

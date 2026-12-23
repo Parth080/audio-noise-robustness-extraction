@@ -1,16 +1,18 @@
-"""Build extractor (Job 2) datasets from SLURP gold transcripts and noise-only transcripts.
+"""Build the intent/slot extractor datasets from SLURP gold transcripts and noise-only transcripts.
 
 Usage:
   python scripts/build_slu_data.py --noise-dir data/slu --out artifacts/slu/data
 
-Per split (train, devel, test):
+For each split (train, devel, test) writes `<out>/<split>.jsonl`, one chat example per line
+(see anr.slu.example), and `<out>/summary.json` with row counts and file digests:
   - one example per unique SLURP sentence: gold transcript -> gold intent and slots
-  - one abstain example per noise-only clip of that split's ESC-50 fold: Whisper's transcript
+  - one abstain example per noise-only clip of that split's ESC-50 folds: Whisper's transcript
     of the noise (no speech present) -> abstain
   - train also gets the empty transcript -> abstain
-The noise-only transcripts in data/slu/ were made with baseline Whisper large-v3-turbo on the
-laptop (scripts/transcribe_noise.py, forced English, greedy).
-Test examples are the oracle-transcript control: extraction from perfect transcripts.
+
+The noise-only transcripts (`<noise-dir>/noise_<split>.jsonl`) come from scripts/transcribe_noise.py
+with baseline Whisper large-v3-turbo, forced English, greedy decoding. The test examples serve as
+the oracle-transcript control: extraction from perfect transcripts.
 """
 
 from __future__ import annotations
@@ -23,30 +25,35 @@ from pathlib import Path
 
 from anr.slu import PROMPT_VERSION, example
 
+SPLITS = ("train", "devel", "test")
 
-def read_jsonl(p: Path) -> list[dict]:
-    return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines()]
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--utterances", default="data/manifests/utterances.jsonl")
+    ap = argparse.ArgumentParser(description="Build intent/slot extractor datasets.")
     ap.add_argument(
-        "--noise-dir", required=True, help="dir with noise_<split>.jsonl from transcribe_noise.py"
+        "--utterances", default="data/manifests/utterances.jsonl", help="utterance manifest (SLURP rows used)"
     )
-    ap.add_argument("--out", required=True)
+    ap.add_argument(
+        "--noise-dir", required=True, help="dir with noise_<split>.jsonl from scripts/transcribe_noise.py"
+    )
+    ap.add_argument("--out", required=True, help="output dir for <split>.jsonl and summary.json")
     args = ap.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
     utts = [u for u in read_jsonl(Path(args.utterances)) if u["source"] == "slurp"]
     summary = {"prompt_version": PROMPT_VERSION, "splits": {}}
-    for split in ("train", "devel", "test"):
-        seen, rows = set(), []
+    for split in SPLITS:
+        seen_sentences, rows = set(), []
         for u in sorted((u for u in utts if u["split"] == split), key=lambda u: u["utt_id"]):
-            if u["sentence_id"] in seen:  # several recordings share one sentence; keep one text example
+            # Several recordings share one sentence; the extractor sees text, so keep one example.
+            if u["sentence_id"] in seen_sentences:
                 continue
-            seen.add(u["sentence_id"])
+            seen_sentences.add(u["sentence_id"])
             rows.append(
                 {
                     **example(u["text"], u["intent"], u["slots"], u["sentence_id"]),
@@ -63,14 +70,13 @@ def main() -> None:
             rows.append({**example("", None, [], "empty"), "kind": "empty", "intent": None})
         path = out / f"{split}.jsonl"
         path.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-        kinds = collections.Counter(r["kind"] for r in rows)
         summary["splits"][split] = {
             "rows": len(rows),
-            "kinds": dict(kinds),
+            "kinds": dict(collections.Counter(r["kind"] for r in rows)),
             "intents": len({r["intent"] for r in rows if r["intent"]}),
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         }
-    (out / "summary.json").write_text(json.dumps(summary, indent=2))
+    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(json.dumps(summary, indent=1))
 
 

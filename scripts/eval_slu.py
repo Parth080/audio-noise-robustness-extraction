@@ -1,4 +1,4 @@
-"""Score the frozen extractor on transcripts: oracle (gold text) or an ASR run's outputs.
+"""Score the frozen intent/slot extractor on transcripts: gold text (oracle) or an ASR run's outputs.
 
 Usage:
   # oracle-transcript control: gold SLURP test transcripts + noise-only transcripts
@@ -10,9 +10,11 @@ Usage:
 
 Items:
   - command:    SLURP test utterances (speech present). Abstaining here is a false refusal.
-  - noise_only: ESC-50 test-fold clips with no speech, transcribed by the same ASR model.
-                Abstaining is correct.
-Writes predictions.jsonl, metrics.json (overall and per SNR tier / kind) and run.json.
+  - noise_only: ESC-50 test-fold clips with no speech, transcribed by the same ASR model
+                (scripts/transcribe_noise.py). Abstaining is correct.
+
+Writes <out>/<run_id>/: predictions.jsonl (one row per item with the raw output and its scores),
+metrics.json (overall, per SNR tier and per kind) and run.json.
 """
 
 from __future__ import annotations
@@ -30,17 +32,20 @@ import torch
 import transformers
 import yaml
 
+from anr.asr import pick_device_and_dtype
 from anr.metrics import METRICS_VERSION, reference_extraction, score_extractions
 from anr.slu import PROMPT_VERSION, IntentExtractor, clip_transcript
 
 
-def read_jsonl(p: Path) -> list[dict]:
-    return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines()]
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def load_items(args, utts: dict[str, dict]) -> list[dict]:
+def load_items(transcripts: str, noise_path: Path, utts: dict[str, dict]) -> list[dict]:
+    """Command items (oracle text or English ASR hypotheses) followed by the noise-only items."""
     items = []
-    if args.transcripts == "oracle":
+    if transcripts == "oracle":
+        # Several SLURP recordings share one sentence; the oracle text is scored once per sentence.
         seen = set()
         for u in sorted(utts.values(), key=lambda u: u["utt_id"]):
             if u["source"] == "slurp" and u["split"] == "test" and u["sentence_id"] not in seen:
@@ -56,7 +61,7 @@ def load_items(args, utts: dict[str, dict]) -> list[dict]:
                     }
                 )
     else:
-        for p in read_jsonl(Path(args.transcripts) / "predictions.jsonl"):
+        for p in read_jsonl(Path(transcripts) / "predictions.jsonl"):
             if p["lang"] == "en" and p["status"] == "ok":
                 items.append(
                     {
@@ -68,7 +73,7 @@ def load_items(args, utts: dict[str, dict]) -> list[dict]:
                         "utt_id": p["utt_id"],
                     }
                 )
-    for n in read_jsonl(Path(args.noise)):
+    for n in read_jsonl(noise_path):
         items.append(
             {
                 "id": f"noise-{n['noise_id']}",
@@ -83,29 +88,39 @@ def load_items(args, utts: dict[str, dict]) -> list[dict]:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument(
         "--adapter", required=True, help="extractor LoRA adapter dir (with its training run.json beside it)"
     )
     ap.add_argument("--transcripts", required=True, help="'oracle' or an ASR eval run dir")
-    ap.add_argument("--noise", required=True, help="noise-only transcripts from the same ASR model")
-    ap.add_argument("--utterances", default="data/manifests/utterances.jsonl")
-    ap.add_argument("--config", default="configs/train_slu.yaml")
-    ap.add_argument("--out", default="artifacts/runs")
-    ap.add_argument("--run-name", required=True)
-    ap.add_argument("--batch-size", type=int, default=32)
-    ap.add_argument("--limit", type=int)
+    ap.add_argument("--noise", required=True, help="noise-only transcripts (JSONL) from the same ASR model")
+    ap.add_argument(
+        "--utterances", default="data/manifests/utterances.jsonl", help="utterance manifest with gold labels"
+    )
+    ap.add_argument(
+        "--config",
+        default="configs/train_slu.yaml",
+        help="extractor training config (base model and revision)",
+    )
+    ap.add_argument("--out", default="artifacts/runs", help="parent directory for the run directory")
+    ap.add_argument("--run-name", required=True, help="prefix of the run id (a UTC timestamp is appended)")
+    ap.add_argument("--batch-size", type=int, default=32, help="prompts per generate() call")
+    ap.add_argument("--limit", type=int, help="smoke test: score only the first N items")
     args = ap.parse_args()
 
-    cfg = yaml.safe_load(Path(args.config).read_text())
+    if args.transcripts != "oracle" and not (Path(args.transcripts) / "predictions.jsonl").is_file():
+        raise SystemExit(
+            f"--transcripts must be 'oracle' or an ASR run dir with predictions.jsonl: {args.transcripts}"
+        )
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     utts = {u["utt_id"]: u for u in read_jsonl(Path(args.utterances))}
+    # Intents seen in training; score_extractions counts predicted intents outside this set.
     known = {u["intent"] for u in utts.values() if u["source"] == "slurp" and u["split"] == "train"}
-    items = load_items(args, utts)
+    items = load_items(args.transcripts, Path(args.noise), utts)
     if args.limit:
         items = items[: args.limit]
 
-    device = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
-    dtype = torch.float32 if device == "cpu" else torch.float16
+    device, dtype, _ = pick_device_and_dtype()
     model = IntentExtractor(cfg["model"], cfg["model_revision"], args.adapter, device, dtype)
 
     run_id = datetime.now(UTC).strftime(f"{args.run_name}-%Y%m%dT%H%M%SZ")
@@ -132,6 +147,7 @@ def main() -> None:
         for it, r in zip(items, recs, strict=True):
             f.write(json.dumps({**it, "output": outputs[it["id"]], **r}, ensure_ascii=False) + "\n")
 
+    # Corpus scores per SNR tier, per item kind and overall.
     groups: dict[str, list[int]] = defaultdict(list)
     for i, it in enumerate(items):
         groups[f"tier={it['snr_tier']}"].append(i)
@@ -159,6 +175,7 @@ def main() -> None:
         "n_items": len(items),
         "n_unique_transcripts": len({clip_transcript(t) for t in transcripts}),
         "adapter_merged": True,
+        # Recorded for provenance; the values are fixed inside IntentExtractor.generate.
         "decoding": {"do_sample": False, "max_new_tokens": 128},
         "device": device,
         "dtype": str(dtype),

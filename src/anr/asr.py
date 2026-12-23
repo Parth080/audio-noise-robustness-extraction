@@ -1,4 +1,13 @@
-"""Whisper transcription with fixed, logged decoding settings."""
+"""Whisper transcription with fixed, logged decoding settings.
+
+Usage:
+    device, dtype, device_info = pick_device_and_dtype()
+    asr = WhisperASR(MODEL, MODEL_REVISION, device, dtype, adapter="path/to/lora")
+    texts, seconds = asr.transcribe(list_of_16khz_float32_clips, "hi", Decoding())
+
+Clips must be canonical audio (see anr.audio) of at most 30 s; anr.inference handles
+longer files.
+"""
 
 from __future__ import annotations
 
@@ -10,12 +19,14 @@ import torch
 
 from anr.audio import SAMPLE_RATE
 
-LANG_NAMES = {"en": "english", "hi": "hindi", "mr": "marathi"}
+LANG_NAMES = {"en": "english", "hi": "hindi", "mr": "marathi"}  # language code -> Whisper language name
 MAX_SECONDS = 30.0  # Whisper's input window; longer clips go through chunked inference
 
 
 @dataclass(frozen=True)
 class Decoding:
+    """Decoding settings passed to `generate` (greedy by default) and logged with each run."""
+
     num_beams: int = 1
     do_sample: bool = False
     max_new_tokens: int = 440  # 448 positions minus the forced prompt tokens
@@ -26,7 +37,11 @@ class Decoding:
 
 
 def pick_device_and_dtype() -> tuple[str, torch.dtype, dict]:
-    """Probe the device before choosing precision. T4 (sm_75) has no BF16, so use FP16."""
+    """Return (device, dtype, device info), preferring CUDA, then Apple MPS, then CPU.
+
+    Half precision is FP16 rather than BF16 because the T4 (sm_75) used for the experiments
+    has no BF16 support; the CPU path stays in FP32.
+    """
     if torch.cuda.is_available():
         cap = torch.cuda.get_device_capability(0)
         info = {
@@ -42,6 +57,8 @@ def pick_device_and_dtype() -> tuple[str, torch.dtype, dict]:
 
 
 class WhisperASR:
+    """Pinned Whisper checkpoint, optionally with a LoRA adapter, in eval mode on one device."""
+
     def __init__(
         self,
         model_id: str,
@@ -66,8 +83,9 @@ class WhisperASR:
 
     @torch.inference_mode()
     def transcribe(self, audios: list[np.ndarray], lang: str, decoding: Decoding) -> tuple[list[str], float]:
-        """Transcribe one batch in a known language. Returns (texts, wall seconds)."""
+        """Transcribe one batch in a known language. Returns (stripped texts, wall seconds)."""
         if any(len(a) > MAX_SECONDS * SAMPLE_RATE for a in audios):
+            # eval_asr.py records this message as the skip reason, so keep it stable.
             raise ValueError("clip longer than 30 s; use chunked inference")
         t0 = time.perf_counter()
         feats = self.processor(audios, sampling_rate=SAMPLE_RATE, return_tensors="pt")
@@ -81,5 +99,5 @@ class WhisperASR:
         )
         texts = self.processor.batch_decode(ids, skip_special_tokens=True, clean_up_tokenization_spaces=False)
         if self.device == "cuda":
-            torch.cuda.synchronize()
+            torch.cuda.synchronize()  # so the wall time covers all queued GPU work
         return [t.strip() for t in texts], time.perf_counter() - t0

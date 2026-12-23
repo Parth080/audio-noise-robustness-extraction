@@ -1,6 +1,7 @@
-# Kaggle data preparation (CPU): download pinned corpora, verify checksums, build the
-# manifests, pack the referenced audio, and upload both to the project's HF repo.
-# `kaggle/common.py` is prepended to this file by kaggle/push_kernel.sh.
+# Kaggle data preparation (CPU): download the pinned corpora, verify checksums, build the manifests,
+# pack the referenced audio into shards, and upload data/manifests/ and data/audio/ to the HF repo.
+# Writes a summary to /kaggle/working/run.json. Needs no config.json.
+# kaggle/common.py is prepended to this file by kaggle/push_kernel.sh; see its docstring.
 
 import json
 import shutil
@@ -76,5 +77,5 @@ run_info = {
     "n_files_uploaded": len(files),
     "bytes_uploaded": sum(p.stat().st_size for p in files),
 }
-(WORK / "run.json").write_text(json.dumps(run_info, indent=2))
+(WORK / "run.json").write_text(json.dumps(run_info, indent=2), encoding="utf-8")
 print(json.dumps(run_info, indent=2))

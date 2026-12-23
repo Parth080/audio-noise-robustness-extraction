@@ -1,3 +1,5 @@
+"""Text normalization, corpus WER/CER, extraction parsing and extraction scoring."""
+
 import json
 
 import pytest
@@ -91,6 +93,7 @@ def test_parse_valid_and_code_fence():
         ('{"intent": "", "slots": []}', "missing_intent"),
         ('{"intent": "x", "abstain": "yes"}', "abstain_not_bool"),
         ('{"intent": "x", "slots": [], "abstain": true}', "abstain_with_content"),
+        ('{"intent": "x"} {"intent": "y"}', "invalid_json"),  # first "{" to last "}" is parsed
     ],
 )
 def test_parse_errors(raw, error):
@@ -157,8 +160,8 @@ def test_english_normalizer_not_applied_to_other_languages():
 
 
 def test_english_slot_values_match_across_number_formats():
-    ref = reference_extraction("alarm_set", [{"type": "time", "value": "seven am"}], lang="en")
-    s, _ = score_extractions([ref], [out("alarm_set", [("time", "7 AM")])], lang="en")
+    gold = reference_extraction("alarm_set", [{"type": "time", "value": "seven am"}], lang="en")
+    s, _ = score_extractions([gold], [out("alarm_set", [("time", "7 AM")])], lang="en")
     assert (s.slot_tp, s.slot_fp, s.slot_fn) == (1, 0, 0)
 
 

@@ -1,14 +1,25 @@
-"""Build the frozen data manifests from raw corpora.
+"""Build the frozen data manifests from the raw corpora.
+
+Prerequisite: `scripts/download_data.py esc50 slurp kathbath` has filled `raw_dir` from the
+config (default artifacts/data/raw/). Kathbath is gated on Hugging Face, so that step needs
+HF_TOKEN; this script itself makes no network calls. If you only want the frozen
+manifests, download them with `scripts/fetch_data.py` instead of rebuilding.
 
 Usage:
   python scripts/build_manifests.py --config configs/data.yaml
 
-Writes to data/manifests/:
+Writes to `out_dir` from the config (default data/manifests/):
   utterances.jsonl   one row per clean utterance (SLURP + Kathbath), with split and labels
   noise.jsonl        one row per ESC-50 clip, with split and ok/rejected status
   grid_devel.jsonl   devel utterances x SNR tiers (for tuning)
   grid_test.jsonl    test utterances x SNR tiers (held out until settings are frozen)
   build.json         counts, versions, source revisions and output digests
+
+Ids, splits, noise choices, offsets and seeds depend only on the raw files, the seed and
+the version constants; a few float fields can differ in the last digits across platforms.
+`scripts/compare_manifests.py` checks two builds against each other with that tolerance.
+With fewer Kathbath shards downloaded, the manifests are correspondingly smaller.
+Next step (optional): `scripts/pack_audio.py`.
 """
 
 from __future__ import annotations
@@ -34,8 +45,11 @@ from anr.data.store import load_many
 from anr.metrics import NORM_VERSION
 from anr.mixing import MIX_VERSION, SNR_GRID, SNR_GRID_VERSION
 
+CORPORA = ("slurp", "kathbath", "esc50")
+
 
 def write_jsonl(path: Path, rows: list[dict]) -> str:
+    """Write rows with sorted keys (stable bytes across runs); returns the file's SHA-256."""
     with path.open("w", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False, sort_keys=True) + "\n")
@@ -43,6 +57,7 @@ def write_jsonl(path: Path, rows: list[dict]) -> str:
 
 
 def add_slurp_audio_stats(rows: list[dict], raw: Path) -> None:
+    """Add duration, source sample rate and file digest to SLURP rows (in place)."""
     for r in rows:
         path = raw / r["audio_relpath"]
         info = sf.info(str(path))
@@ -52,11 +67,19 @@ def add_slurp_audio_stats(rows: list[dict], raw: Path) -> None:
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--config", default="configs/data.yaml")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument(
+        "--config", default="configs/data.yaml", help="data config (seed, raw_dir, out_dir, grid caps)"
+    )
     args = ap.parse_args()
-    cfg = yaml.safe_load(Path(args.config).read_text())
+    cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     seed, raw, out = cfg["seed"], Path(cfg["raw_dir"]), Path(cfg["out_dir"])
+    missing = [name for name in CORPORA if not (raw / name / "SOURCE.json").exists()]
+    if missing:
+        raise SystemExit(
+            f"raw corpora missing under {raw}: {', '.join(missing)}. "
+            f"Run `python scripts/download_data.py {' '.join(missing)}` first."
+        )
     out.mkdir(parents=True, exist_ok=True)
 
     print("SLURP ...", flush=True)
@@ -104,9 +127,7 @@ def main() -> None:
         for g in gs
         if g["status"] == "ok" and g["target_snr_db"] is not None
     ]
-    sources = {
-        name: json.loads((raw / name / "SOURCE.json").read_text()) for name in ("slurp", "kathbath", "esc50")
-    }
+    sources = {name: json.loads((raw / name / "SOURCE.json").read_text(encoding="utf-8")) for name in CORPORA}
     build = {
         "built_at": datetime.now(UTC).isoformat(),
         "command": " ".join([Path(sys.executable).name, *sys.argv]),
@@ -124,8 +145,9 @@ def main() -> None:
             "numpy": np.__version__,
             "platform": platform.platform(),
         },
+        # Per-file Kathbath checksums stay in SOURCE.json; build.json keeps only the revision.
         "sources": {
-            k: {kk: vv for kk, vv in v.items() if kk not in ("files_sha256",)} for k, v in sources.items()
+            name: {k: v for k, v in info.items() if k != "files_sha256"} for name, info in sources.items()
         },
         "split_stats": {"slurp": s_stats, "kathbath": k_stats},
         "utterances_per_split": {
@@ -147,7 +169,7 @@ def main() -> None:
         "max_abs_snr_error_db": max(achieved) if achieved else None,
         "outputs_sha256": digests,
     }
-    (out / "build.json").write_text(json.dumps(build, indent=2, ensure_ascii=False))
+    (out / "build.json").write_text(json.dumps(build, indent=2, ensure_ascii=False), encoding="utf-8")
     print(
         json.dumps(
             {k: build[k] for k in ("utterances_per_split", "noise_status", "grid", "max_abs_snr_error_db")},

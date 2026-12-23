@@ -1,7 +1,9 @@
+"""Whisper training data: label masking, mix-policy draws and length bucketing."""
+
 import numpy as np
 import pytest
 
-from anr.train_data import IGNORE, N_PROMPT, MixPolicy, collate, length_buckets
+from anr.train_data import IGNORE, N_PROMPT, MixPolicy, collate, length_buckets, make_example
 
 
 def test_collate_supervises_only_text_and_eot():
@@ -31,6 +33,13 @@ def test_mix_policy_is_deterministic_and_respects_clean_rate():
     assert p.draw(0, "u1", noise) != p.draw(1, "u1", noise) or p.draw(0, "u2", noise) != p.draw(
         1, "u2", noise
     )
+
+
+def test_make_example_requires_noise_for_a_noisy_draw():
+    audio = np.ones(16_000, np.float32)
+    assert make_example(audio, None, None, 0) is audio
+    with pytest.raises(ValueError, match="noise"):
+        make_example(audio, None, 5.0, 0)
 
 
 def test_length_buckets_cover_every_item_once():

@@ -1,4 +1,15 @@
-"""Render SNR benchmark plots from saved ASR and extraction metrics."""
+"""Render the SNR benchmark plots from saved ASR and extractor metrics.
+
+Usage:
+  python scripts/plot_results.py --out figures \\
+      --condition Original runs/<asr run>/metrics.csv runs/<slu run>/metrics.json \\
+      --condition LoRA runs/<asr run>/metrics.csv runs/<slu run>/metrics.json
+
+Writes transcription-vs-snr.{png,svg} (CER and WER per language and SNR tier) and
+english-command-outcomes.{png,svg} (intent accuracy and slot F1 per tier, and the noise-only refusal rate)
+into --out. Each --condition is one line or bar; colours repeat after four conditions.
+Needs matplotlib (the `analysis` extra).
+"""
 
 from __future__ import annotations
 
@@ -9,18 +20,21 @@ from pathlib import Path
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument(
         "--condition",
         action="append",
         nargs=3,
         required=True,
         metavar=("LABEL", "ASR_METRICS_CSV", "EXTRACTOR_METRICS_JSON"),
+        help="one model: legend label, eval_asr.py metrics.csv, eval_slu.py metrics.json (repeatable)",
     )
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True, help="output directory for the figures")
     args = parser.parse_args()
 
-    import matplotlib
+    import matplotlib  # imported here so --help works without the analysis extra
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -34,7 +48,7 @@ def main() -> None:
     slu_fig, slu_axes = plt.subplots(1, 3, figsize=(11, 3.9), layout="constrained")
     for i, (condition, asr_path, slu_path) in enumerate(args.condition):
         color = colors[i % len(colors)]
-        with Path(asr_path).open() as stream:
+        with Path(asr_path).open(encoding="utf-8", newline="") as stream:
             rows = {
                 (row["lang"], row["snr_tier"]): row
                 for row in csv.DictReader(stream)
@@ -59,7 +73,7 @@ def main() -> None:
                 ax.yaxis.set_major_formatter(PercentFormatter(1.0))
                 ax.grid(axis="y", alpha=0.25)
 
-        slices = json.loads(Path(slu_path).read_text())["slices"]
+        slices = json.loads(Path(slu_path).read_text(encoding="utf-8"))["slices"]
         for ax, metric, title in zip(
             slu_axes[:2], ("intent_accuracy", "slot_f1"), ("Intent accuracy", "Slot F1"), strict=True
         ):

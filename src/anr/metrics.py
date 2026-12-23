@@ -16,15 +16,22 @@ Extraction (schema version SCHEMA_VERSION), one JSON object per utterance:
   appears twice must be predicted twice to get full credit.
 - Intent accuracy uses all intelligible references as its denominator, so an
   abstention on clear audio counts as wrong.
+
+Usage:
+    word_edits(refs, hyps, lang="hi").rate                      # corpus WER
+    scores, records = score_extractions(gold, raw_outputs, lang="en")
+    scores.summary()                                            # rates, F1, counts
 """
 
 from __future__ import annotations
 
+import functools
 import json
 import re
 import unicodedata
 from collections import Counter
 from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import jiwer
 
@@ -33,22 +40,21 @@ SCHEMA_VERSION = "schema-v1"
 METRICS_VERSION = "metrics-v2"  # v2: slot values normalized with the language normalizer
 
 
-_ENGLISH = None
-
-
+@functools.cache
 def _english_normalizer():
-    global _ENGLISH
-    if _ENGLISH is None:
-        from pathlib import Path
+    """Whisper's English normalizer, built once. Imported lazily because it pulls in transformers.
 
-        from transformers.models.whisper.english_normalizer import EnglishTextNormalizer
+    The spelling map is vendored (see resources/README.md) so normalization does not
+    depend on downloading the Whisper tokenizer files.
+    """
+    from transformers.models.whisper.english_normalizer import EnglishTextNormalizer
 
-        spelling = Path(__file__).parent / "resources" / "whisper_english_spelling.json"
-        _ENGLISH = EnglishTextNormalizer(json.loads(spelling.read_text()))
-    return _ENGLISH
+    spelling = Path(__file__).parent / "resources" / "whisper_english_spelling.json"
+    return EnglishTextNormalizer(json.loads(spelling.read_text(encoding="utf-8")))
 
 
 def normalize_text(text: str, lang: str | None = None) -> str:
+    """Normalize text for scoring (NORM_VERSION); `lang="en"` adds Whisper's English rules."""
     if lang == "en":
         text = _english_normalizer()(text)
     text = unicodedata.normalize("NFC", text).lower()
@@ -58,6 +64,8 @@ def normalize_text(text: str, lang: str | None = None) -> str:
 
 @dataclass(frozen=True)
 class EditCounts:
+    """Corpus-level edit counts; `rate` is WER or CER depending on the unit counted."""
+
     substitutions: int
     deletions: int
     insertions: int
@@ -76,7 +84,7 @@ class EditCounts:
         return {**asdict(self), "errors": self.errors, "rate": self.rate}
 
 
-def _counts(out, ref_len: int) -> EditCounts:
+def _counts(out: jiwer.WordOutput | jiwer.CharacterOutput, ref_len: int) -> EditCounts:
     return EditCounts(out.substitutions, out.deletions, out.insertions, out.hits, ref_len)
 
 
@@ -101,6 +109,8 @@ def char_edits(refs: list[str], hyps: list[str], lang: str | None = None) -> Edi
 
 @dataclass(frozen=True)
 class Extraction:
+    """Normalized intent, slots as (type, value) pairs, and the abstain flag."""
+
     intent: str | None
     slots: tuple[tuple[str, str], ...]
     abstain: bool
@@ -112,7 +122,9 @@ def parse_extraction(raw: str, lang: str | None = None) -> tuple[Extraction | No
     Slot values are normalized with `normalize_text(value, lang)`, so for English "seven am"
     and "7 am" compare equal, as they do for transcripts.
 
-    The first {...} block in the text is used, so short wrappers like code fences are tolerated.
+    The text from the first "{" to the last "}" is parsed, so wrappers such as code fences
+    are tolerated, but two separate objects in one output fail as "invalid_json".
+    A missing "abstain" key means False, and a missing "slots" key means no slots.
     """
     match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
     if not match:
@@ -146,6 +158,12 @@ def parse_extraction(raw: str, lang: str | None = None) -> tuple[Extraction | No
 
 @dataclass
 class ExtractionScores:
+    """Running counts from `score_extractions`; `summary()` adds the derived rates.
+
+    `unknown_intent` counts predictions on intelligible references whose intent is not in
+    `known_intents`. Field order is the key order of the written summaries.
+    """
+
     n: int
     n_intelligible: int
     n_unintelligible: int
@@ -160,12 +178,14 @@ class ExtractionScores:
     metrics_version: str = METRICS_VERSION
 
     def summary(self) -> dict:
-        def div(a, b):
+        """All counts plus derived rates; a rate is None when its denominator is zero."""
+
+        def div(a: int, b: int) -> float | None:
             return a / b if b else None
 
         p = div(self.slot_tp, self.slot_tp + self.slot_fp)
         r = div(self.slot_tp, self.slot_tp + self.slot_fn)
-        total = 2 * self.slot_tp + self.slot_fp + self.slot_fn
+        total = 2 * self.slot_tp + self.slot_fp + self.slot_fn  # F1 = 2TP / (2TP + FP + FN)
         f1 = 2 * self.slot_tp / total if total else None
         return {
             **asdict(self),
@@ -199,7 +219,9 @@ def score_extractions(
     """Score raw model outputs against references.
 
     A reference with abstain=True marks unintelligible audio, where abstaining is correct.
-    Returns aggregate counts and one record per utterance.
+    An output that fails to parse counts as a schema failure, a wrong intent and missed
+    slots; it is not counted as a refusal. Returns aggregate counts and one record per
+    utterance.
     """
     if len(refs) != len(raw_outputs):
         raise ValueError("refs and outputs differ in length")

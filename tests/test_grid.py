@@ -1,4 +1,7 @@
+"""ESC-50 trimming and split rules, Kathbath splits, and the frozen SNR evaluation grid."""
+
 import numpy as np
+import pytest
 import soundfile as sf
 
 from anr.data import kathbath
@@ -173,3 +176,19 @@ def test_grid_records_rejected_silent_speech():
     ]
     grid = build_grid(utts, speech, noise_rows, {"n0": noise_clip(2.0)}, seed=0)
     assert all(g["status"] == "rejected" for g in grid)
+
+
+def test_grid_fails_clearly_without_noise_for_the_split():
+    utts = _utts(1)  # test split, but only train noise is available
+    noise_rows = [
+        {
+            "noise_id": "n0",
+            "split": "train",
+            "status": "ok",
+            "category": "dog",
+            "category_group": "animals",
+            "audio_relpath": "n0",
+        }
+    ]
+    with pytest.raises(ValueError, match="no usable noise clips in split 'test'"):
+        build_grid(utts, {"a0": noise_clip(1.0)}, noise_rows, {"n0": noise_clip(2.0)}, seed=0)

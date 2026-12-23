@@ -1,7 +1,7 @@
 # Kaggle Whisper LoRA training (GPU): fetch data from the HF repo and run scripts/train_asr.py
 # with kaggle/train_asr/config.json. Checkpoints are mirrored to HF so a later session can
 # resume; completed runs upload their adapter to HF adapters/<run_id>/.
-# `kaggle/common.py` is prepended to this file by kaggle/push_kernel.sh.
+# kaggle/common.py is prepended to this file by kaggle/push_kernel.sh; see its docstring.
 
 import json
 import time
@@ -10,9 +10,9 @@ from datetime import UTC, datetime
 import yaml
 
 load_hf_token()
-sha = setup_code(["transformers==5.27.1", "peft==0.22.0", "accelerate==1.16.0", "soxr", "jiwer", "pyyaml"])
-cfg = json.loads((CODE_DIR / "kaggle" / "train_asr" / "config.json").read_text())
-train_cfg = yaml.safe_load((CODE_DIR / cfg["config"]).read_text())
+sha = setup_code([*PINNED_MODEL_LIBS, "soxr", "jiwer", "pyyaml"])
+cfg = load_config("train_asr")
+train_cfg = yaml.safe_load((CODE_DIR / cfg["config"]).read_text(encoding="utf-8"))
 print("config:", cfg)
 
 from huggingface_hub import snapshot_download

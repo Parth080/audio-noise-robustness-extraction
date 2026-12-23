@@ -1,4 +1,9 @@
-"""Deterministic group-level split assignment and leakage checks."""
+"""Deterministic group-level split assignment and leakage checks.
+
+Splits are assigned per group (e.g. a speaker) so that no group appears in two splits.
+`assert_disjoint` checks finished manifests for any key (speaker, sentence, utterance,
+source recording) that leaks across splits.
+"""
 
 from __future__ import annotations
 
@@ -7,7 +12,7 @@ from collections.abc import Iterable
 
 from anr.mixing import derive_seed
 
-SPLITS = ("train", "devel", "test")
+SPLITS = ("train", "devel", "test")  # canonical order, earliest first
 
 
 def assign_groups(
@@ -40,6 +45,7 @@ def find_leaks(rows: Iterable[dict], key: str, split_key: str = "split") -> dict
 
 
 def assert_disjoint(rows: list[dict], keys: Iterable[str], split_key: str = "split") -> None:
+    """Raise AssertionError if any value of any `key` occurs in more than one split."""
     for key in keys:
         leaks = find_leaks(rows, key, split_key)
         if leaks:

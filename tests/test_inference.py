@@ -1,4 +1,7 @@
+"""Chunked file transcription: window layout, overlap merging and partial results (no model)."""
+
 import numpy as np
+import pytest
 import soundfile as sf
 
 from anr.inference import chunk_windows, merge_overlap, transcribe_file
@@ -13,6 +16,18 @@ def test_windows_stop_at_end_and_cover_partial_tail():
 def test_merge_preserves_surface_text_and_adjacent_words_without_overlap():
     assert merge_overlap("Please set an", "SET an alarm", 1.0) == "Please set an alarm"
     assert merge_overlap("एक शब्द", "शब्द आणि पुढे", 0.0) == "एक शब्द शब्द आणि पुढे"
+
+
+def test_merge_keeps_a_single_repeated_word_but_drops_a_lone_overlap_word():
+    # One shared word is not taken as overlap ("the the" can be real speech)...
+    assert merge_overlap("turn on the", "the lights", 2.0) == "turn on the the lights"
+    # ...unless one side is just that word.
+    assert merge_overlap("turn on the", "the", 2.0) == "turn on the"
+
+
+def test_invalid_settings_are_rejected_before_reading_audio(tmp_path):
+    with pytest.raises(ValueError, match="chunk_seconds"):
+        transcribe_file(tmp_path / "unused.wav", str, chunk_seconds=31, overlap_seconds=0, timeout_seconds=1)
 
 
 def test_chunked_file_resamples_merges_and_reports_partial_failure(tmp_path):

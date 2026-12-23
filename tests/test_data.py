@@ -1,3 +1,5 @@
+"""Split assignment, leakage checks and SLURP loading on tiny synthetic corpora."""
+
 import json
 
 import pytest
